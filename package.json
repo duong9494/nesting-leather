@@ -8,6 +8,7 @@
     "dev": "ng serve",
     "build": "npm run typecheck:angular && ng build",
     "preview": "ng serve --configuration production",
+    "test": "node --experimental-vm-modules --test --test-concurrency=1 tests/*.test.mjs",
     "typecheck:angular": "ngc -p tsconfig.app.json --noEmit",
     "typecheck:nesting": "tsc -p tsconfig.nesting-check.json",
     "test:part-selection": "node --experimental-vm-modules --test tests/part-selection-state-service.test.mjs",

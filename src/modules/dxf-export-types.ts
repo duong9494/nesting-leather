@@ -1,46 +1,27 @@
+import type {
+    DxfGeometryPoint,
+    DxfGeometryVertex,
+    NativeDxfGeometryEntity,
+    NormalizedDxfPreviewEntity,
+} from './dxf-geometry-contract';
+
 export interface DxfPoint {
-    x: number;
-    y: number;
-    z?: number;
-    [key: string]: unknown;
+    x: DxfGeometryPoint['x'];
+    y: DxfGeometryPoint['y'];
+    z?: DxfGeometryPoint['z'];
+    w?: DxfGeometryPoint['w'];
 }
 
-export interface DxfVertex extends DxfPoint {
-    bulge?: number;
+export interface DxfVertex extends DxfPoint, DxfGeometryVertex {
 }
 
-export interface NativeDxfExportEntity {
+export interface NativeDxfExportEntity extends NativeDxfGeometryEntity {
     type: string;
-    text?: string;
-    height?: number;
-    width?: number;
-    vertices?: DxfVertex[];
-    position?: DxfPoint;
-    center?: DxfPoint;
-    radius?: number;
-    startAngle?: number;
-    endAngle?: number;
-    closed?: boolean;
-    majorAxisEndPoint?: DxfPoint;
-    axisRatio?: number;
-    controlPoints?: DxfPoint[];
-    fitPoints?: DxfPoint[];
-    knotValues?: number[];
-    degreeOfSplineCurve?: number;
-    periodic?: boolean;
-    rational?: boolean;
-    rotation?: number;
 }
 
-export interface DxfPreviewEntity {
-    type: string;
+export interface DxfPreviewEntity extends NormalizedDxfPreviewEntity {
     points?: DxfPoint[];
-    closed?: boolean;
-    text?: string;
     position?: DxfPoint;
-    rotation?: number;
-    height?: number;
-    width?: number;
     nativeEntity?: NativeDxfExportEntity | null;
 }
 

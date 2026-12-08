@@ -30,15 +30,6 @@ interface NestingWorkerMessage {
   result?: NestingWorkerResult;
 }
 
-interface DxfExportWorkerMessage {
-  type?: string;
-  message?: unknown;
-  result?: {
-    blob?: Blob;
-    filename?: string;
-  } | null;
-}
-
 function formatRotationProgress(angles: number[] | undefined): string {
   if (!angles?.length) return '';
   if (angles.length === 1) return ` | Current angle: ${angles[0]}°`;
@@ -54,7 +45,6 @@ function formatRotationProgress(angles: number[] | undefined): string {
 
 interface NestingWorkerManagerCallbacks {
   getLastRunMode(): NestingRunMode;
-  getLastAlgorithm(): string | null;
   setLastAlgorithm(algorithm: string): void;
   setNestingComplete(complete: boolean): void;
   setNestingResultAvailable(available: boolean): void;
@@ -62,13 +52,10 @@ interface NestingWorkerManagerCallbacks {
   renderScene(): void;
   updateStatus(message: string): void;
   refreshScene(): void;
-  cancelGenerationPreview(): void;
   clearNestingResult(): void;
   startNestingWorkflow(): void;
   applyWorkerSheetConfig?(config: NestingConfig): void;
   nestingCanvas: NestingCanvasView;
-  isExportDisabled(): boolean;
-  createDxfExportWorker(): Worker;
 }
 
 export class NestingWorkerManager {
@@ -123,15 +110,12 @@ export class NestingWorkerManager {
         this.handleWorkerCancellation(worker);
         return;
       }
-      this.callbacks.cancelGenerationPreview();
       this.finishWorker(worker);
 
       const result = data.result || {};
       const runMode = data.mode === 'estimate' ? 'estimate' : 'optimize';
       if (typeof data.algorithm === 'string') {
         this.callbacks.setLastAlgorithm(data.algorithm);
-      }
-      if (runMode === 'estimate') {
       }
       if (data.configProps) {
         const previousRunConfig = this.state.activeRunConfig || this.state.config;
@@ -193,7 +177,6 @@ export class NestingWorkerManager {
   finishWorker(worker: Worker): void {
     worker.terminate();
     if (this.state.worker !== worker) return;
-    this.callbacks.cancelGenerationPreview();
     this.state.worker = null;
     this.callbacks.setNestingWorkerRunning(false);
     this.state.discardWorkerResult = false;
@@ -230,39 +213,4 @@ export class NestingWorkerManager {
     }
   }
 
-  exportNesting(onStart: () => void, onComplete: () => void): void {
-    if (this.state.placedParts.length === 0 || this.callbacks.isExportDisabled()) return;
-    onStart();
-    this.callbacks.updateStatus('📤 Preparing DXF export...');
-
-    let worker: Worker;
-    try {
-      worker = this.callbacks.createDxfExportWorker();
-    } catch (error) {
-      onComplete();
-      this.callbacks.updateStatus(
-        `❌ Export failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-      return;
-    }
-
-    worker.onmessage = ({ data }: MessageEvent<DxfExportWorkerMessage>) => {
-      worker.terminate();
-      onComplete();
-      if (data?.type === 'complete' && data.result?.blob) {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(data.result.blob);
-        link.download = data.result.filename || 'nesting.dxf';
-        link.click();
-        this.callbacks.updateStatus(`✅ Exported: ${link.download}`);
-      } else {
-        const message = typeof data.message === 'string' && data.message
-          ? data.message
-          : 'Unknown error';
-        this.callbacks.updateStatus(`❌ Export failed: ${message}`);
-      }
-    };
-
-    worker.postMessage({ placedParts: this.state.placedParts, sourceParts: this.state.pieces, config: this.state.config });
-  }
 }

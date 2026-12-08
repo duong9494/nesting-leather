@@ -7,6 +7,20 @@ import ts from 'typescript';
 
 const moduleUrl = new URL('../src/ui-nesting-3d/nesting-sheet-layer.ts', import.meta.url);
 const sheetMaskUrl = new URL('../src/modules/sheet-mask.ts', import.meta.url);
+const sheetMaskColorUrl = new URL('../src/modules/sheet-mask-color.ts', import.meta.url);
+const sheetMaskGeometryUrl = new URL('../src/modules/sheet-mask-geometry.ts', import.meta.url);
+function compileCommonJs(url) {
+  const { outputText } = ts.transpileModule(readFileSync(url, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const exports = {};
+  const module = { exports };
+  vm.runInContext(outputText, vm.createContext({ exports, module }), { filename: url.href });
+  return module.exports;
+}
 const { outputText: sheetMaskOutput } = ts.transpileModule(readFileSync(sheetMaskUrl, 'utf8'), {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -17,6 +31,10 @@ const sheetMaskExports = {};
 vm.runInContext(sheetMaskOutput, vm.createContext({
   exports: sheetMaskExports,
   module: { exports: sheetMaskExports },
+  require: (specifier) => ({
+    './sheet-mask-color': compileCommonJs(sheetMaskColorUrl),
+    './sheet-mask-geometry': compileCommonJs(sheetMaskGeometryUrl),
+  })[specifier],
 }), { filename: sheetMaskUrl.href });
 const disposedGroups = [];
 const { outputText } = ts.transpileModule(readFileSync(moduleUrl, 'utf8'), {

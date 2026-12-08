@@ -11,6 +11,7 @@ import type {
     DxfResJson,
     InsertInstance,
     NestingPieceData,
+    NormalizedDxfGeometry,
     ParsedDxfGeometry,
     Point2D,
 } from './dxf-parser-types';
@@ -136,7 +137,7 @@ function addStandaloneEntityContours(
 export function parseDxfGeometry(
     dxfContent = '',
     { patternOnly = false }: { patternOnly?: boolean } = {}
-): ParsedDxfGeometry {
+): NormalizedDxfGeometry {
     const lines = dxfContent.split(/\r?\n/).map((line) => line.trim());
     const blocksGeometry: ParsedDxfGeometry['blocksGeometry'] = {};
     const blocksContours: ParsedDxfGeometry['blocksContours'] = {};

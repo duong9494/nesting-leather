@@ -48,12 +48,10 @@ async function createHarness() {
   const events = [];
   const callbacks = {
     getLastRunMode: () => 'estimate',
-    getLastAlgorithm: () => 'runLeatherFreeRotationNesting',
     setLastAlgorithm: (algorithm) => events.push(['algorithm', algorithm]),
     setNestingComplete: (complete) => events.push(['complete', complete]),
     setNestingResultAvailable: (available) => events.push(['available', available]),
     setNestingWorkerRunning: (running) => events.push(['running', running]),
-    cancelGenerationPreview: () => events.push(['cancel-preview']),
     updateStatus: (status) => events.push(['status', status]),
     renderScene: () => events.push(['render']),
     refreshScene: () => events.push(['refresh']),
@@ -61,8 +59,6 @@ async function createHarness() {
     nestingCanvas: { render: () => events.push(['canvas-render']) },
     clearNestingResult: () => events.push(['clear-result']),
     startNestingWorkflow: () => events.push(['restart-workflow']),
-    isExportDisabled: () => false,
-    createDxfExportWorker: () => ({ terminate() {} }),
   };
   const Manager = module.exports.NestingWorkerManager;
   const manager = new Manager(state, callbacks);

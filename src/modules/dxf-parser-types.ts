@@ -1,6 +1,11 @@
+import type {
+    DxfGeometryPoint,
+    NormalizedDxfPreviewEntity,
+} from './dxf-geometry-contract';
+
 export interface Point2D {
-    x: number;
-    y: number;
+    x: DxfGeometryPoint['x'];
+    y: DxfGeometryPoint['y'];
 }
 
 export interface BulgeVertex extends Point2D {
@@ -19,14 +24,7 @@ export interface Contour {
     closed: boolean;
 }
 
-export interface DxfPreviewEntity {
-    type: string;
-    points?: Point2D[];
-    closed?: boolean;
-    text?: string;
-    position?: Point2D;
-    rotation?: number;
-    height?: number;
+export interface DxfPreviewEntity extends NormalizedDxfPreviewEntity {
     [key: string]: unknown;
 }
 
@@ -71,7 +69,7 @@ export interface BlockMetadata {
     quantity: number;
 }
 
-export interface ParsedDxfGeometry {
+export interface NormalizedDxfGeometry {
     blocksGeometry: Record<string, Point2D[]>;
     blocksContours: Record<string, Point2D[][]>;
     blocksContourOrigins: Record<string, Point2D>;
@@ -80,6 +78,8 @@ export interface ParsedDxfGeometry {
     insertCounts: Record<string, number>;
     insertInstances: Record<string, InsertInstance[]>;
 }
+
+export type ParsedDxfGeometry = NormalizedDxfGeometry;
 
 export interface NestingPieceData {
     uid: string;

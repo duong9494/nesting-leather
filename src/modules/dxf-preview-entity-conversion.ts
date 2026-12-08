@@ -1,15 +1,10 @@
 import { getDxfEntityGeometry } from '../utils/dxf-entity-geometry';
 import type { DxfPoint, NativeDxfEntity } from '../utils/dxf-entity-geometry';
+import type { NormalizedDxfPreviewEntity } from './dxf-geometry-contract';
 import type { DxfPreviewVertex, DxfRawEntity } from './dxf-preview-transforms';
 
-export interface ConvertedDxfEntity {
-  type: string;
+export interface ConvertedDxfEntity extends NormalizedDxfPreviewEntity {
   points?: DxfPoint[];
-  closed?: boolean;
-  text?: string;
-  position?: DxfPoint;
-  rotation?: number;
-  height?: number;
 }
 
 function sampleArc(

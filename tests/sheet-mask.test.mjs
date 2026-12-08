@@ -4,21 +4,28 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const moduleUrl = new URL('../src/modules/sheet-mask.ts', import.meta.url);
-const { outputText } = ts.transpileModule(readFileSync(moduleUrl, 'utf8'), {
-  compilerOptions: {
-    module: ts.ModuleKind.ESNext,
-    target: ts.ScriptTarget.ES2022,
-  },
-});
-const maskModule = new vm.SourceTextModule(outputText, {
-  context: vm.createContext({}),
-  identifier: moduleUrl.href,
-});
-await maskModule.link(() => {
-  throw new Error('type-only imports should be erased');
-});
-await maskModule.evaluate();
+const context = vm.createContext({});
+const moduleCache = new Map();
+async function loadModule(moduleUrl) {
+  if (moduleCache.has(moduleUrl.href)) return moduleCache.get(moduleUrl.href);
+  const { outputText } = ts.transpileModule(readFileSync(moduleUrl, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const module = new vm.SourceTextModule(outputText, {
+    context,
+    identifier: moduleUrl.href,
+  });
+  moduleCache.set(moduleUrl.href, module);
+  await module.link((specifier) =>
+    loadModule(new URL(`${specifier}.ts`, moduleUrl))
+  );
+  await module.evaluate();
+  return module;
+}
+const maskModule = await loadModule(new URL('../src/modules/sheet-mask.ts', import.meta.url));
 const { insetSheetMask, resizeSheetMask, segmentLargestForeground } = maskModule.namespace;
 
 function createMarkedHideImage(markerColor, leaveOutlineGap = false) {

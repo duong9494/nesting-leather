@@ -25,14 +25,29 @@ function compileCommonJs(path, context, dependencies = {}) {
   return module.exports;
 }
 
+function compileSheetMask() {
+  const createContext = (globals) => vm.createContext(globals);
+  return compileCommonJs(
+    '../src/modules/sheet-mask.ts',
+    createContext,
+    {
+      './sheet-mask-color': compileCommonJs(
+        '../src/modules/sheet-mask-color.ts',
+        createContext
+      ),
+      './sheet-mask-geometry': compileCommonJs(
+        '../src/modules/sheet-mask-geometry.ts',
+        createContext
+      ),
+    }
+  );
+}
+
 const engine = compileCommonJs(
   '../src/modules/leather-free-rotation-nesting-engine.ts',
   (globals) => vm.createContext(globals),
   {
-    './sheet-mask': compileCommonJs(
-      '../src/modules/sheet-mask.ts',
-      (globals) => vm.createContext(globals)
-    ),
+    './sheet-mask': compileSheetMask(),
     './grid-collision-genetic-engine': {
       runGridCollisionNesting: async (options) => ({
         parts: options.baseParts,
@@ -56,10 +71,7 @@ test('free-rotation leather engine delegates 72 mask-aware angles to the WebGPU 
     '../src/modules/leather-free-rotation-nesting-engine.ts',
     (globals) => vm.createContext(globals),
     {
-      './sheet-mask': compileCommonJs(
-        '../src/modules/sheet-mask.ts',
-        (globals) => vm.createContext(globals)
-      ),
+      './sheet-mask': compileSheetMask(),
       './grid-collision-genetic-engine': {
         runGridCollisionNesting: async (options) => {
           gpuOptions = options;

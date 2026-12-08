@@ -1,48 +1,21 @@
 import * as THREE from 'three';
 import { NURBSCurve } from 'three/addons/curves/NURBSCurve.js';
+import type {
+  DxfGeometryPoint,
+  DxfGeometryVertex,
+  NativeDxfGeometryEntity,
+} from '../modules/dxf-geometry-contract';
 
-export interface DxfPoint {
-  x: number;
-  y: number;
-  z?: number;
-  w?: number;
-}
+export interface DxfPoint extends DxfGeometryPoint {}
 
-interface DxfVertex extends DxfPoint {
-  bulge?: number;
-  [key: string]: unknown;
-}
+type DxfVertex = DxfGeometryVertex;
 
 interface DxfGeometry {
   points: DxfPoint[];
   closed: boolean | undefined;
 }
 
-export interface NativeDxfEntity {
-  type?: string;
-  vertices?: DxfVertex[];
-  closed?: boolean;
-  center?: DxfPoint;
-  radius?: number;
-  startAngle?: number;
-  endAngle?: number;
-  majorAxisEndPoint?: DxfPoint;
-  axisRatio?: number;
-  controlPoints?: DxfPoint[];
-  fitPoints?: DxfPoint[];
-  knotValues?: number[];
-  degreeOfSplineCurve?: number;
-  position?: DxfPoint;
-  startPoint?: DxfPoint;
-  periodic?: boolean;
-  rational?: boolean;
-  text?: string;
-  textHeight?: number;
-  height?: number;
-  width?: number;
-  attachmentPoint?: number;
-  rotation?: number;
-}
+export interface NativeDxfEntity extends NativeDxfGeometryEntity {}
 
 export interface DxfEntity {
   type?: string;

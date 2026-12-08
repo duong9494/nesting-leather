@@ -8,9 +8,13 @@ async function createConfigFormService() {
   const serviceUrl = new URL('../src/store/config-form.service.ts', import.meta.url);
   const configUrl = new URL('../src/store/config-defaults.ts', import.meta.url);
   const maskUrl = new URL('../src/modules/sheet-mask.ts', import.meta.url);
+  const maskColorUrl = new URL('../src/modules/sheet-mask-color.ts', import.meta.url);
+  const maskGeometryUrl = new URL('../src/modules/sheet-mask-geometry.ts', import.meta.url);
   const serviceSource = readFileSync(serviceUrl, 'utf8');
   const configSource = readFileSync(configUrl, 'utf8');
   const maskSource = readFileSync(maskUrl, 'utf8');
+  const maskColorSource = readFileSync(maskColorUrl, 'utf8');
+  const maskGeometrySource = readFileSync(maskGeometryUrl, 'utf8');
   const { outputText: configOutput } = ts.transpileModule(configSource, {
     compilerOptions: {
       module: ts.ModuleKind.ESNext,
@@ -25,6 +29,18 @@ async function createConfigFormService() {
     },
   });
   const { outputText: maskOutput } = ts.transpileModule(maskSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const { outputText: maskColorOutput } = ts.transpileModule(maskColorSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const { outputText: maskGeometryOutput } = ts.transpileModule(maskGeometrySource, {
     compilerOptions: {
       module: ts.ModuleKind.ESNext,
       target: ts.ScriptTarget.ES2022,
@@ -47,6 +63,14 @@ async function createConfigFormService() {
   const maskModule = new vm.SourceTextModule(maskOutput, {
     context,
     identifier: maskUrl.href,
+  });
+  const maskColorModule = new vm.SourceTextModule(maskColorOutput, {
+    context,
+    identifier: maskColorUrl.href,
+  });
+  const maskGeometryModule = new vm.SourceTextModule(maskGeometryOutput, {
+    context,
+    identifier: maskGeometryUrl.href,
   });
   const configStateToken = class ConfigStateService {};
   const bridgeToken = class ConfigFormCommandsBridgeService {};
@@ -90,6 +114,8 @@ async function createConfigFormService() {
     './config-defaults': config,
     './config-state.service': configStateModule,
     '../modules/sheet-mask': maskModule,
+    './sheet-mask-color': maskColorModule,
+    './sheet-mask-geometry': maskGeometryModule,
     './config-form-commands-bridge.service': bridgeModule,
   })[specifier]);
   await serviceModule.evaluate();

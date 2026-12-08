@@ -1,3 +1,8 @@
+import { median, rgbToLab } from './sheet-mask-color';
+import { insetSheetMask, resizeSheetMask } from './sheet-mask-geometry';
+
+export { insetSheetMask, resizeSheetMask } from './sheet-mask-geometry';
+
 export interface BinarySheetMaskSource {
   data: Uint8Array;
   width: number;
@@ -9,55 +14,6 @@ export const LEATHER_EDGE_CLEARANCE_MM = 3;
 const MAX_MARKER_COLOR_VARIATION = 48;
 const MARKER_COLOR = [0xed, 0x1c, 0x24] as const;
 const MARKER_COLOR_TOLERANCE = 48;
-const LAB_DELTA = 6 / 29;
-const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => {
-  const normalized = value / 255;
-  return normalized <= 0.04045
-    ? normalized / 12.92
-    : ((normalized + 0.055) / 1.055) ** 2.4;
-});
-
-function labTransfer(value: number): number {
-  return value > LAB_DELTA ** 3
-    ? Math.cbrt(value)
-    : value / (3 * LAB_DELTA ** 2) + 4 / 29;
-}
-
-function squaredDistanceTransform1D(values: Float64Array): Float64Array {
-  const distances = new Float64Array(values.length);
-  const sites = new Int32Array(values.length);
-  const boundaries = new Float64Array(values.length + 1);
-  let lastSite = 0;
-  sites[0] = 0;
-  boundaries[0] = Number.NEGATIVE_INFINITY;
-  boundaries[1] = Number.POSITIVE_INFINITY;
-
-  for (let index = 1; index < values.length; index += 1) {
-    let boundary = (
-      values[index] + index * index -
-      values[sites[lastSite]] - sites[lastSite] * sites[lastSite]
-    ) / (2 * (index - sites[lastSite]));
-    while (boundary <= boundaries[lastSite]) {
-      lastSite -= 1;
-      boundary = (
-        values[index] + index * index -
-        values[sites[lastSite]] - sites[lastSite] * sites[lastSite]
-      ) / (2 * (index - sites[lastSite]));
-    }
-    lastSite += 1;
-    sites[lastSite] = index;
-    boundaries[lastSite] = boundary;
-    boundaries[lastSite + 1] = Number.POSITIVE_INFINITY;
-  }
-
-  lastSite = 0;
-  for (let index = 0; index < values.length; index += 1) {
-    while (boundaries[lastSite + 1] < index) lastSite += 1;
-    const distance = index - sites[lastSite];
-    distances[index] = distance * distance + values[sites[lastSite]];
-  }
-  return distances;
-}
 
 function isDefectMarker(pixels: Uint8ClampedArray, offset: number): boolean {
   const red = pixels[offset];
@@ -229,111 +185,6 @@ function excludeUniformRedOutlinedRegions(
     else if (mask[index] === 5) mask[index] = 0;
   }
   return excludedRegionCount;
-}
-
-export function insetSheetMask(
-  mask: Uint8Array,
-  width: number,
-  height: number,
-  clearancePixels: number
-): Uint8Array {
-  if (!Number.isSafeInteger(width) || width <= 0 ||
-      !Number.isSafeInteger(height) || height <= 0 ||
-      mask.length !== width * height) {
-    throw new RangeError('The sheet mask dimensions are invalid.');
-  }
-  if (!Number.isFinite(clearancePixels) || clearancePixels < 0) {
-    throw new RangeError('The sheet mask clearance must be a non-negative number.');
-  }
-  if (clearancePixels === 0) return mask.slice();
-
-  const paddedWidth = width + 2;
-  const paddedHeight = height + 2;
-  const paddedDistances = new Float64Array(paddedWidth * paddedHeight);
-  const infinity = 1e20;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if (mask[y * width + x]) {
-        paddedDistances[(y + 1) * paddedWidth + x + 1] = infinity;
-      }
-    }
-  }
-
-  const verticalDistances = new Float64Array(paddedDistances.length);
-  const column = new Float64Array(paddedHeight);
-  for (let x = 0; x < paddedWidth; x += 1) {
-    for (let y = 0; y < paddedHeight; y += 1) {
-      column[y] = paddedDistances[y * paddedWidth + x];
-    }
-    const distances = squaredDistanceTransform1D(column);
-    for (let y = 0; y < paddedHeight; y += 1) {
-      verticalDistances[y * paddedWidth + x] = distances[y];
-    }
-  }
-
-  const insetMask = new Uint8Array(mask.length);
-  const row = new Float64Array(paddedWidth);
-  const requiredDistance = clearancePixels + Math.SQRT1_2;
-  const requiredDistanceSquared = requiredDistance * requiredDistance;
-  for (let y = 0; y < paddedHeight; y += 1) {
-    const rowOffset = y * paddedWidth;
-    row.set(verticalDistances.subarray(rowOffset, rowOffset + paddedWidth));
-    const distances = squaredDistanceTransform1D(row);
-    if (y === 0 || y === paddedHeight - 1) continue;
-    for (let x = 1; x < paddedWidth - 1; x += 1) {
-      const sourceIndex = (y - 1) * width + x - 1;
-      if (mask[sourceIndex] && distances[x] > requiredDistanceSquared) {
-        insetMask[sourceIndex] = 1;
-      }
-    }
-  }
-  return insetMask;
-}
-
-export function resizeSheetMask(
-  source: BinarySheetMaskSource,
-  width: number,
-  height: number
-): Uint8Array {
-  if (!Number.isSafeInteger(source.width) || source.width <= 0 ||
-      !Number.isSafeInteger(source.height) || source.height <= 0 ||
-      source.data.length !== source.width * source.height) {
-    throw new RangeError('The source sheet mask dimensions are invalid.');
-  }
-  if (!Number.isSafeInteger(width) || width <= 0 ||
-      !Number.isSafeInteger(height) || height <= 0) {
-    throw new RangeError('The target sheet mask dimensions are invalid.');
-  }
-
-  const mask = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const sourceY = Math.min(source.height - 1, Math.floor((y + 0.5) * source.height / height));
-    for (let x = 0; x < width; x += 1) {
-      const sourceX = Math.min(source.width - 1, Math.floor((x + 0.5) * source.width / width));
-      mask[y * width + x] = source.data[sourceY * source.width + sourceX] ? 1 : 0;
-    }
-  }
-  return mask;
-}
-
-function rgbToLab(red: number, green: number, blue: number, output: Float64Array): void {
-  const linearRed = SRGB_TO_LINEAR[red];
-  const linearGreen = SRGB_TO_LINEAR[green];
-  const linearBlue = SRGB_TO_LINEAR[blue];
-  const x = (linearRed * 0.4124564 + linearGreen * 0.3575761 + linearBlue * 0.1804375) / 0.95047;
-  const y = linearRed * 0.2126729 + linearGreen * 0.7151522 + linearBlue * 0.072175;
-  const z = (linearRed * 0.0193339 + linearGreen * 0.119192 + linearBlue * 0.9503041) / 1.08883;
-  const fx = labTransfer(x);
-  const fy = labTransfer(y);
-  const fz = labTransfer(z);
-  output[0] = 116 * fy - 16;
-  output[1] = 500 * (fx - fy);
-  output[2] = 200 * (fy - fz);
-}
-
-function median(values: number[]): number {
-  values.sort((left, right) => left - right);
-  return values[Math.floor(values.length / 2)];
 }
 
 function closeSinglePixelGaps(

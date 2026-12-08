@@ -1,4 +1,5 @@
 import { NestingWorkerManager } from './modules/nesting-worker-manager';
+import { DxfExportWorkflow } from './modules/dxf-export-workflow';
 import { getActiveEntities } from './modules/nesting-data-provider';
 import { NestingWorkflowController } from './modules/nesting-workflow-controller';
 import { setupApplicationEvents } from './modules/main-event-orchestrator';
@@ -67,7 +68,6 @@ export async function startApplication(
 
   const workerManager = new NestingWorkerManager(state, {
     getLastRunMode: () => nestingControlsState.lastRunMode(),
-    getLastAlgorithm: () => nestingRunState.lastAlgorithm(),
     setLastAlgorithm: (algorithm) => nestingRunState.setLastAlgorithm(algorithm),
     setNestingComplete: (complete) => nestingControlsState.setNestingComplete(complete),
     setNestingResultAvailable: (available) =>
@@ -77,13 +77,15 @@ export async function startApplication(
     renderScene,
     updateStatus,
     refreshScene,
-    cancelGenerationPreview: () => {},
     clearNestingResult,
     startNestingWorkflow,
     applyWorkerSheetConfig,
     nestingCanvas,
-    isExportDisabled: () => nestingControlsState.exportDisabled(),
-    createDxfExportWorker: workers.createDxfExportWorker,
+  });
+  const dxfExportWorkflow = new DxfExportWorkflow(state, {
+    createWorker: workers.createDxfExportWorker,
+    isDisabled: () => nestingControlsState.exportDisabled(),
+    updateStatus,
   });
   const nestingWorkflowController = new NestingWorkflowController({
     state,
@@ -140,7 +142,7 @@ export async function startApplication(
   }
 
   function exportNesting(): void {
-    workerManager.exportNesting(
+    dxfExportWorkflow.exportNesting(
       () => nestingControlsState.setExporting(true),
       () => nestingControlsState.setExporting(false)
     );
