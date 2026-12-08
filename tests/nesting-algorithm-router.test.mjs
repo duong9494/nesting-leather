@@ -10,7 +10,7 @@ async function createRouterHarness() {
   const statuses = [];
   const imports = {
     '../modules/leather-free-rotation-nesting-engine': {
-      LEATHER_EDGE_CLEARANCE_MM: 3,
+      LEATHER_EDGE_CLEARANCE_MM: 7,
       LEATHER_FREE_ROTATION_ANGLES: Array.from({ length: 72 }, (_, index) => index * 5),
       LEATHER_NESTING_ALGORITHM: 'runLeatherFreeRotationNesting',
       LEATHER_ROTATION_STEP_DEGREES: 5,
@@ -73,7 +73,7 @@ test('valid hide masks route to the leather free-rotation engine on one sheet', 
   assert.equal(result.message.singleSheetOnly, true);
   assert.equal(result.message.configProps.sheetMask.length, 4);
   assert.match(result.status, /72 orientations at 5° steps/);
-  assert.match(result.status, /3 mm edge clearance/);
+  assert.match(result.status, /7 mm edge clearance/);
 });
 
 test('quick preview keeps the leather engine and applies a bounded generation budget', async () => {

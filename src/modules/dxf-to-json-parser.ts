@@ -112,13 +112,14 @@ function addStandaloneEntityContours(
             x: Math.min(bounds.x, point.x),
             y: Math.min(bounds.y, point.y),
         }), { x: Infinity, y: Infinity });
+        const normalizedPoints = normalizeBlockVertices(points);
 
-        geometryData.blocksGeometry[blockCode] = normalizeBlockVertices(points);
-        geometryData.blocksContours[blockCode] = [normalizeBlockVertices(points)];
+        geometryData.blocksGeometry[blockCode] = normalizedPoints;
+        geometryData.blocksContours[blockCode] = [normalizedPoints];
         geometryData.blocksContourOrigins[blockCode] = origin;
         geometryData.blocksPreviewEntities[blockCode] = [{
             type: record.type,
-            points,
+            points: normalizedPoints,
             closed: true,
         }];
         geometryData.blocksMetaInfo[blockCode] = {

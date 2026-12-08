@@ -22,7 +22,7 @@ async function createWorkerHarness({ partsPerSheet = Infinity } = {}) {
     postMessage(message) { messages.push(message); },
   };
   const leatherEngine = {
-    LEATHER_EDGE_CLEARANCE_MM: 3,
+    LEATHER_EDGE_CLEARANCE_MM: 7,
     LEATHER_FREE_ROTATION_ANGLES: Array.from({ length: 72 }, (_, index) => index * 5),
     LEATHER_NESTING_ALGORITHM: 'runLeatherFreeRotationNesting',
     LEATHER_ROTATION_STEP_DEGREES: 5,

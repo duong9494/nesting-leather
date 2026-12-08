@@ -26,7 +26,12 @@ async function loadModule(moduleUrl) {
   return module;
 }
 const maskModule = await loadModule(new URL('../src/modules/sheet-mask.ts', import.meta.url));
-const { insetSheetMask, resizeSheetMask, segmentLargestForeground } = maskModule.namespace;
+const {
+  insetSheetMask,
+  resizeSheetMask,
+  segmentLargestForeground,
+  LEATHER_EDGE_CLEARANCE_MM,
+} = maskModule.namespace;
 
 function createMarkedHideImage(markerColor, leaveOutlineGap = false) {
   const width = 12;
@@ -210,6 +215,22 @@ test('mask inset keeps a conservative Euclidean clearance from the hide boundary
   assert.equal(inset[6 * 12 + 2], 1);
   assert.equal(inset[6 * 12 + 6], 1);
   assert.equal(mask[6 * 12], 1);
+});
+
+test('configured leather edge clearance excludes the outer mask row at nesting resolution', () => {
+  const width = 40;
+  const height = 40;
+  const pixelsPerMM = 256 / 6000;
+  const mask = new Uint8Array(width * height).fill(1);
+  const inset = insetSheetMask(
+    mask,
+    width,
+    height,
+    LEATHER_EDGE_CLEARANCE_MM * pixelsPerMM
+  );
+
+  assert.equal(inset[20 * width], 0);
+  assert.equal(inset[20 * width + 1], 1);
 });
 
 test('mask inset also respects concave silhouette edges', () => {

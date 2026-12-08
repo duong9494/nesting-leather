@@ -10,7 +10,7 @@ export interface BinarySheetMaskSource {
   excludedRegionCount?: number;
 }
 
-export const LEATHER_EDGE_CLEARANCE_MM = 3;
+export const LEATHER_EDGE_CLEARANCE_MM = 7;
 const MAX_MARKER_COLOR_VARIATION = 48;
 const MARKER_COLOR = [0xed, 0x1c, 0x24] as const;
 const MARKER_COLOR_TOLERANCE = 48;

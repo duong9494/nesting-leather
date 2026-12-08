@@ -108,11 +108,11 @@ test('pattern-only DXFs use closed legacy polylines and ignore labels', () => {
   const patternOnlyDxf = [
     '0', 'SECTION', '2', 'ENTITIES',
     '0', 'POLYLINE', '66', '1',
-    '0', 'VERTEX', '10', '0', '20', '0',
-    '0', 'VERTEX', '10', '10', '20', '0',
-    '0', 'VERTEX', '10', '10', '20', '5',
-    '0', 'VERTEX', '10', '0', '20', '5',
-    '0', 'VERTEX', '10', '0', '20', '0',
+    '0', 'VERTEX', '10', '100', '20', '200',
+    '0', 'VERTEX', '10', '110', '20', '200',
+    '0', 'VERTEX', '10', '110', '20', '205',
+    '0', 'VERTEX', '10', '100', '20', '205',
+    '0', 'VERTEX', '10', '100', '20', '200',
     '0', 'SEQEND',
     '0', 'POLYLINE', '66', '1',
     '0', 'VERTEX', '10', '20', '20', '0',
@@ -137,6 +137,16 @@ test('pattern-only DXFs use closed legacy polylines and ignore labels', () => {
   assert.deepEqual(
     JSON.parse(JSON.stringify(piece.vertices)),
     [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }]
+  );
+  const previewPoints = piece['dxfPreviewEntities'][0].points;
+  assert.deepEqual(
+    [
+      Math.min(...previewPoints.map(({ x }) => x)),
+      Math.min(...previewPoints.map(({ y }) => y)),
+      Math.max(...previewPoints.map(({ x }) => x)),
+      Math.max(...previewPoints.map(({ y }) => y)),
+    ],
+    [0, 0, 10, 5]
   );
 });
 

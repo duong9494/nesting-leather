@@ -58,7 +58,7 @@ const engine = compileCommonJs(
 );
 
 const configProps = {
-  CURRENT_SCALE: 1,
+  CURRENT_SCALE: 0.1,
   paddingMM: 0,
   widthPX: 20,
   heightPX: 20,
