@@ -1,15 +1,19 @@
 import { Component, effect, inject, OnDestroy } from '@angular/core';
 import { ConfigStateService } from '../../../store/config-state.service';
 import { ConfigFormService } from '../../../store/config-form.service';
-import {
-  segmentLargestForeground,
-  type BinarySheetMaskSource,
-} from '../../../modules/sheet-mask';
+import type { BinarySheetMaskSource } from '../../../modules/sheet-mask';
+import { createLeatherMaskWorker } from '../../../workers/factories.worker';
 import { SidebarSectionTitleComponent } from '../../shared/components/sidebar-section-title/sidebar-section-title.component';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 1200;
-const BACKGROUND_COLOR_TOLERANCE = 48;
+const MAX_BACKGROUND_DELTA_E = 18;
+
+interface SheetMaskWorkerResponse {
+  requestId: number;
+  source?: BinarySheetMaskSource | null;
+  error?: string;
+}
 
 @Component({
   selector: 'cad-leather-sheet',
@@ -31,6 +35,8 @@ export class LeatherSheetComponent implements OnDestroy {
   private imagePixels: ImageData | null = null;
   private maskSource: BinarySheetMaskSource | null = null;
   private originalObjectUrl = '';
+  private maskWorker: Worker | null = null;
+  private maskRequestId = 0;
 
   constructor() {
     effect(() => {
@@ -78,6 +84,7 @@ export class LeatherSheetComponent implements OnDestroy {
       return;
     }
 
+    this.cancelMaskDetection();
     let bitmap: ImageBitmap | null = null;
     try {
       bitmap = await createImageBitmap(file);
@@ -176,6 +183,7 @@ export class LeatherSheetComponent implements OnDestroy {
     this.maskPreview = '';
     this.boundingBoxRatio = null;
     this.imagePixels = null;
+    this.cancelMaskDetection();
     this.revokeOriginalPreview();
     const current = this.configState.config();
     this.configState.setConfig({
@@ -190,26 +198,60 @@ export class LeatherSheetComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.cancelMaskDetection();
     this.revokeOriginalPreview();
   }
 
   private detectMask(): void {
     if (!this.imagePixels) return;
+    const imagePixels = this.imagePixels;
+    this.imagePixels = null;
+    const requestId = ++this.maskRequestId;
+    let worker: Worker | null = null;
     try {
-      const source = segmentLargestForeground(
-        this.imagePixels.data,
-        this.imagePixels.width,
-        this.imagePixels.height,
-        BACKGROUND_COLOR_TOLERANCE
-      );
-      if (!source) {
-        this.maskSource = null;
-        this.maskPreview = '';
-        this.boundingBoxRatio = null;
-        this.status = 'No leather boundary detected. Use a clearer photo with stronger contrast.';
-        return;
-      }
+      worker = createLeatherMaskWorker();
+      const activeWorker = worker;
+      this.maskWorker = activeWorker;
+      activeWorker.onmessage = (event: MessageEvent<SheetMaskWorkerResponse>): void => {
+        const response = event.data;
+        if (this.maskWorker !== activeWorker || response.requestId !== requestId) return;
+        this.maskWorker = null;
+        activeWorker.terminate();
+        if (response.error) {
+          this.handleMaskDetectionError(response.error);
+        } else if (!response.source) {
+          this.maskSource = null;
+          this.maskPreview = '';
+          this.boundingBoxRatio = null;
+          this.status = 'No leather boundary detected. Use a clearer photo with stronger contrast.';
+        } else {
+          this.applyMaskSource(response.source);
+        }
+      };
+      activeWorker.onerror = (event: ErrorEvent): void => {
+        if (this.maskWorker !== activeWorker || requestId !== this.maskRequestId) return;
+        this.maskWorker = null;
+        activeWorker.terminate();
+        this.handleMaskDetectionError(event.message || 'The mask worker failed.');
+        event.preventDefault();
+      };
+      this.status = 'Analyzing leather boundary...';
+      activeWorker.postMessage({
+        requestId,
+        pixels: imagePixels.data,
+        width: imagePixels.width,
+        height: imagePixels.height,
+        maxBackgroundDeltaE: MAX_BACKGROUND_DELTA_E,
+      }, [imagePixels.data.buffer as ArrayBuffer]);
+    } catch (error) {
+      if (worker && this.maskWorker === worker) this.maskWorker = null;
+      worker?.terminate();
+      this.handleMaskDetectionError(error);
+    }
+  }
 
+  private applyMaskSource(source: BinarySheetMaskSource): void {
+    try {
       const previewCanvas = document.createElement('canvas');
       previewCanvas.width = source.width;
       previewCanvas.height = source.height;
@@ -232,10 +274,22 @@ export class LeatherSheetComponent implements OnDestroy {
       this.status = `Detected hide shape (${source.width} × ${source.height} image pixels). Applying it to the nesting area.`;
       this.applyDetectedMask();
     } catch (error) {
-      this.maskSource = null;
-      this.maskPreview = '';
-      this.status = `Boundary detection failed: ${error instanceof Error ? error.message : String(error)}`;
+      this.handleMaskDetectionError(error);
     }
+  }
+
+  private handleMaskDetectionError(error: unknown): void {
+    this.maskSource = null;
+    this.maskPreview = '';
+    this.boundingBoxRatio = null;
+    this.status = `Boundary detection failed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+
+  private cancelMaskDetection(): void {
+    this.maskRequestId += 1;
+    if (!this.maskWorker) return;
+    this.maskWorker.terminate();
+    this.maskWorker = null;
   }
 
   private updateConfigDimensions(widthM: number, lengthM: number): void {

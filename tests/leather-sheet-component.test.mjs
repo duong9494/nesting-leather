@@ -44,16 +44,39 @@ class InputElement {
   }
 }
 
-const segmentationCalls = [];
+class MaskWorker {
+  static instances = [];
+
+  onmessage = null;
+  onerror = null;
+  request = null;
+  transfer = null;
+  terminated = false;
+
+  constructor() {
+    MaskWorker.instances.push(this);
+  }
+
+  postMessage(request, transfer) {
+    this.request = request;
+    this.transfer = transfer;
+  }
+
+  terminate() {
+    this.terminated = true;
+  }
+
+  respond(data) {
+    this.onmessage?.({ data });
+  }
+}
+
 const dependencies = {
   '@angular/core': angularCore,
   '../../../store/config-state.service': { ConfigStateService: configStateToken },
   '../../../store/config-form.service': { ConfigFormService: configFormToken },
-  '../../../modules/sheet-mask': {
-    segmentLargestForeground: (...args) => {
-      segmentationCalls.push(args);
-      return sourceMask;
-    },
+  '../../../workers/factories.worker': {
+    createLeatherMaskWorker: () => new MaskWorker(),
   },
   '../../shared/components/sidebar-section-title/sidebar-section-title.component': {
     SidebarSectionTitleComponent: class {},
@@ -105,7 +128,7 @@ const context = vm.createContext({
 });
 vm.runInContext(outputText, context, { filename: componentUrl.href });
 
-test('upload detects and applies the hide shape without waiting for a separate action', async () => {
+test('upload detects the hide shape in a worker and applies its mask result', async () => {
   const component = new context.exports.LeatherSheetComponent();
   const input = new InputElement({
     type: 'image/png',
@@ -114,7 +137,15 @@ test('upload detects and applies the hide shape without waiting for a separate a
 
   await component.onFileSelected({ currentTarget: input });
 
-  assert.equal(segmentationCalls.length, 1);
+  assert.equal(MaskWorker.instances.length, 1);
+  const worker = MaskWorker.instances[0];
+  assert.equal(worker.request.maxBackgroundDeltaE, 18);
+  assert.equal(worker.request.pixels.length, 16);
+  assert.equal(worker.transfer[0], worker.request.pixels.buffer);
+  assert.equal(component.status, 'Analyzing leather boundary...');
+  worker.respond({ requestId: worker.request.requestId, source: sourceMask });
+
+  assert.equal(worker.terminated, true);
   assert.equal(config.sheetMaskSource, sourceMask);
   assert.equal(component.boundingBoxRatio, 2);
   assert.equal(component.suggestedLengthM, 1.5);
@@ -140,4 +171,22 @@ test('upload detects and applies the hide shape without waiting for a separate a
     padding: 1,
   }]);
   component.ngOnDestroy();
+});
+
+test('destroying the leather component ignores late mask worker results', async () => {
+  const component = new context.exports.LeatherSheetComponent();
+  const input = new InputElement({
+    type: 'image/png',
+    size: 10,
+  });
+  const updateCount = configUpdates.length;
+
+  await component.onFileSelected({ currentTarget: input });
+  const worker = MaskWorker.instances.at(-1);
+  component.ngOnDestroy();
+  worker.respond({ requestId: worker.request.requestId, source: sourceMask });
+
+  assert.equal(worker.terminated, true);
+  assert.equal(configUpdates.length, updateCount);
+  assert.equal(component.maskPreview, '');
 });

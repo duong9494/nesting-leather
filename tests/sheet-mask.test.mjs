@@ -57,7 +57,7 @@ test('foreground segmentation selects the largest region and crops it to a top-d
     pixels.set([80, 60, 40, 255], (y * width + x) * 4);
   }
 
-  const source = segmentLargestForeground(pixels, width, height, 48);
+  const source = segmentLargestForeground(pixels, width, height, 18);
   assert.equal(source.width, 2);
   assert.equal(source.height, 2);
   assert.deepEqual(Array.from(source.data), [1, 1, 1, 0]);
@@ -78,6 +78,54 @@ test('foreground segmentation detects a hide against a contrasting colored backg
   assert.equal(source.width, 2);
   assert.equal(source.height, 2);
   assert.deepEqual(Array.from(source.data), [1, 1, 1, 1]);
+});
+
+test('adaptive Lab threshold tolerates small background color variation', () => {
+  const width = 11;
+  const height = 9;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      pixels.set([
+        230 + x * 2,
+        234 + y,
+        238,
+        255,
+      ], (y * width + x) * 4);
+    }
+  }
+  for (let y = 3; y <= 5; y += 1) {
+    for (let x = 4; x <= 6; x += 1) {
+      pixels.set([125, 82, 50, 255], (y * width + x) * 4);
+    }
+  }
+
+  const source = segmentLargestForeground(pixels, width, height);
+
+  assert.equal(source.width, 3);
+  assert.equal(source.height, 3);
+  assert.deepEqual(Array.from(source.data), new Array(9).fill(1));
+});
+
+test('morphological cleanup closes a one-pixel hide-boundary gap', () => {
+  const width = 9;
+  const height = 9;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let index = 0; index < width * height; index += 1) {
+    pixels.set([35, 90, 175, 255], index * 4);
+  }
+  for (let y = 2; y <= 6; y += 1) {
+    for (let x = 2; x <= 6; x += 1) {
+      pixels.set([145, 100, 60, 255], (y * width + x) * 4);
+    }
+  }
+  pixels.set([35, 90, 175, 255], (2 * width + 4) * 4);
+
+  const source = segmentLargestForeground(pixels, width, height);
+
+  assert.equal(source.width, 5);
+  assert.equal(source.height, 5);
+  assert.deepEqual(Array.from(source.data), new Array(25).fill(1));
 });
 
 test('foreground segmentation excludes a closed uniform #ED1C24 outline', () => {

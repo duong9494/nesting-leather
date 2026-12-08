@@ -9,6 +9,19 @@ export const LEATHER_EDGE_CLEARANCE_MM = 3;
 const MAX_MARKER_COLOR_VARIATION = 48;
 const MARKER_COLOR = [0xed, 0x1c, 0x24] as const;
 const MARKER_COLOR_TOLERANCE = 48;
+const LAB_DELTA = 6 / 29;
+const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => {
+  const normalized = value / 255;
+  return normalized <= 0.04045
+    ? normalized / 12.92
+    : ((normalized + 0.055) / 1.055) ** 2.4;
+});
+
+function labTransfer(value: number): number {
+  return value > LAB_DELTA ** 3
+    ? Math.cbrt(value)
+    : value / (3 * LAB_DELTA ** 2) + 4 / 29;
+}
 
 function squaredDistanceTransform1D(values: Float64Array): Float64Array {
   const distances = new Float64Array(values.length);
@@ -303,31 +316,80 @@ export function resizeSheetMask(
   return mask;
 }
 
+function rgbToLab(red: number, green: number, blue: number, output: Float64Array): void {
+  const linearRed = SRGB_TO_LINEAR[red];
+  const linearGreen = SRGB_TO_LINEAR[green];
+  const linearBlue = SRGB_TO_LINEAR[blue];
+  const x = (linearRed * 0.4124564 + linearGreen * 0.3575761 + linearBlue * 0.1804375) / 0.95047;
+  const y = linearRed * 0.2126729 + linearGreen * 0.7151522 + linearBlue * 0.072175;
+  const z = (linearRed * 0.0193339 + linearGreen * 0.119192 + linearBlue * 0.9503041) / 1.08883;
+  const fx = labTransfer(x);
+  const fy = labTransfer(y);
+  const fz = labTransfer(z);
+  output[0] = 116 * fy - 16;
+  output[1] = 500 * (fx - fy);
+  output[2] = 200 * (fy - fz);
+}
+
+function median(values: number[]): number {
+  values.sort((left, right) => left - right);
+  return values[Math.floor(values.length / 2)];
+}
+
+function closeSinglePixelGaps(
+  mask: Uint8Array,
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number
+): Uint8Array {
+  const closed = mask.slice();
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const index = y * width + x;
+      if (mask[index] || isDefectMarker(pixels, index * 4)) continue;
+
+      let foregroundNeighbors = 0;
+      for (let neighborY = y - 1; neighborY <= y + 1; neighborY += 1) {
+        for (let neighborX = x - 1; neighborX <= x + 1; neighborX += 1) {
+          if ((neighborX !== x || neighborY !== y) &&
+              mask[neighborY * width + neighborX]) {
+            foregroundNeighbors += 1;
+          }
+        }
+      }
+      if (foregroundNeighbors >= 5) closed[index] = 1;
+    }
+  }
+  return closed;
+}
+
 export function segmentLargestForeground(
   pixels: Uint8ClampedArray,
   width: number,
   height: number,
-  backgroundColorTolerance = 48
+  maxBackgroundDeltaE = 18
 ): BinarySheetMaskSource | null {
   if (!Number.isSafeInteger(width) || width <= 0 ||
       !Number.isSafeInteger(height) || height <= 0 ||
       pixels.length !== width * height * 4) {
     throw new RangeError('The image pixel dimensions are invalid.');
   }
-  if (!Number.isFinite(backgroundColorTolerance) ||
-      backgroundColorTolerance < 0 || backgroundColorTolerance > 441) {
-    throw new RangeError('The background color tolerance must be between 0 and 441.');
+  if (!Number.isFinite(maxBackgroundDeltaE) ||
+      maxBackgroundDeltaE < 0 || maxBackgroundDeltaE > 100) {
+    throw new RangeError('The maximum background Delta E must be between 0 and 100.');
   }
 
   const pixelCount = width * height;
-  const borderRed: number[] = [];
-  const borderGreen: number[] = [];
-  const borderBlue: number[] = [];
+  const borderL: number[] = [];
+  const borderA: number[] = [];
+  const borderB: number[] = [];
+  const lab = new Float64Array(3);
   const addBorderPixel = (index: number): void => {
     const offset = index * 4;
-    borderRed.push(pixels[offset]);
-    borderGreen.push(pixels[offset + 1]);
-    borderBlue.push(pixels[offset + 2]);
+    rgbToLab(pixels[offset], pixels[offset + 1], pixels[offset + 2], lab);
+    borderL.push(lab[0]);
+    borderA.push(lab[1]);
+    borderB.push(lab[2]);
   };
   for (let x = 0; x < width; x += 1) {
     addBorderPixel(x);
@@ -337,24 +399,42 @@ export function segmentLargestForeground(
     addBorderPixel(y * width);
     if (width > 1) addBorderPixel(y * width + width - 1);
   }
-  const median = (values: number[]): number => {
-    values.sort((a, b) => a - b);
-    return values[Math.floor(values.length / 2)];
-  };
-  const backgroundRed = median(borderRed);
-  const backgroundGreen = median(borderGreen);
-  const backgroundBlue = median(borderBlue);
-  const maxBackgroundDistanceSquared = backgroundColorTolerance * backgroundColorTolerance;
+  const backgroundL = median(borderL);
+  const backgroundA = median(borderA);
+  const backgroundB = median(borderB);
+  const borderDistances = new Array<number>(borderL.length);
+  for (let index = 0; index < borderL.length; index += 1) {
+    borderDistances[index] = Math.hypot(
+      borderL[index] - backgroundL,
+      borderA[index] - backgroundA,
+      borderB[index] - backgroundB
+    );
+  }
+  const adaptiveTolerance = Math.min(
+    maxBackgroundDeltaE,
+    Math.max(4, median(borderDistances) * 3 + 2)
+  );
+  const maxBackgroundDistanceSquared = adaptiveTolerance * adaptiveTolerance;
   const isBackgroundCandidate = new Uint8Array(pixelCount);
   for (let index = 0; index < pixelCount; index += 1) {
     const offset = index * 4;
-    const redDifference = pixels[offset] - backgroundRed;
-    const greenDifference = pixels[offset + 1] - backgroundGreen;
-    const blueDifference = pixels[offset + 2] - backgroundBlue;
+    rgbToLab(pixels[offset], pixels[offset + 1], pixels[offset + 2], lab);
+    const lightnessDifference = lab[0] - backgroundL;
+    const aDifference = lab[1] - backgroundA;
+    const bDifference = lab[2] - backgroundB;
     isBackgroundCandidate[index] =
-      redDifference * redDifference +
-      greenDifference * greenDifference +
-      blueDifference * blueDifference <= maxBackgroundDistanceSquared ? 1 : 0;
+      lightnessDifference * lightnessDifference +
+      aDifference * aDifference +
+      bDifference * bDifference <= maxBackgroundDistanceSquared ? 1 : 0;
+  }
+
+  const hideCandidates = new Uint8Array(pixelCount);
+  for (let index = 0; index < pixelCount; index += 1) {
+    hideCandidates[index] = isBackgroundCandidate[index] ? 0 : 1;
+  }
+  const closedHideCandidates = closeSinglePixelGaps(hideCandidates, pixels, width, height);
+  for (let index = 0; index < pixelCount; index += 1) {
+    isBackgroundCandidate[index] = closedHideCandidates[index] ? 0 : 1;
   }
 
   const background = new Uint8Array(pixelCount);
