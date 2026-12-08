@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+async function createRouterHarness() {
+  const routerUrl = new URL('../src/workers/nesting-algorithm-router.ts', import.meta.url);
+  const workerMessages = [];
+  const statuses = [];
+  const imports = {
+    '../modules/leather-free-rotation-nesting-engine': {
+      LEATHER_EDGE_CLEARANCE_MM: 3,
+      LEATHER_FREE_ROTATION_ANGLES: Array.from({ length: 72 }, (_, index) => index * 5),
+      LEATHER_NESTING_ALGORITHM: 'runLeatherFreeRotationNesting',
+      LEATHER_ROTATION_STEP_DEGREES: 5,
+    },
+  };
+  const { outputText } = ts.transpileModule(readFileSync(routerUrl, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const module = { exports: {} };
+  const context = vm.createContext({
+    exports: module.exports,
+    module,
+    require: (specifier) => {
+      assert(Object.hasOwn(imports, specifier), `Unexpected router import: ${specifier}`);
+      return imports[specifier];
+    },
+  });
+  vm.runInContext(outputText, context, { filename: routerUrl.href });
+
+  return {
+    async route({ mode = 'optimize', sheetMask = new Uint8Array(4).fill(1), config = {} } = {}) {
+      workerMessages.length = 0;
+      statuses.length = 0;
+      const configProps = {
+        widthPX: 2,
+        heightPX: 2,
+        GA: { GENERATIONS: 12, POPULATION_SIZE: 40 },
+        ...config,
+        sheetMask,
+      };
+      const algorithm = await module.exports.autoRouteNestingAlgorithm(
+        [{ uid: 'part' }],
+        configProps,
+        (message) => statuses.push(message),
+        { postMessage: (message) => workerMessages.push(message) },
+        mode
+      );
+      return { algorithm, message: workerMessages[0], status: statuses[0] };
+    },
+    routeWithoutWorker() {
+      return module.exports.autoRouteNestingAlgorithm(
+        [],
+        { widthPX: 2, heightPX: 2, GA: { POPULATION_SIZE: 5 }, sheetMask: new Uint8Array(4) },
+        () => {},
+        null
+      );
+    },
+  };
+}
+
+test('valid hide masks route to the leather free-rotation engine on one sheet', async () => {
+  const harness = await createRouterHarness();
+  const result = await harness.route();
+
+  assert.equal(result.algorithm, 'runLeatherFreeRotationNesting');
+  assert.equal(result.message.algorithm, 'runLeatherFreeRotationNesting');
+  assert.equal(result.message.singleSheetOnly, true);
+  assert.equal(result.message.configProps.sheetMask.length, 4);
+  assert.match(result.status, /72 orientations at 5° steps/);
+  assert.match(result.status, /3 mm edge clearance/);
+});
+
+test('quick preview keeps the leather engine and applies a bounded generation budget', async () => {
+  const harness = await createRouterHarness();
+  const result = await harness.route({ mode: 'estimate' });
+
+  assert.equal(result.algorithm, 'runLeatherFreeRotationNesting');
+  assert.equal(result.message.configProps.GA.GENERATIONS, 1);
+  assert.equal(result.message.configProps.GA.POPULATION_SIZE, 5);
+  assert.equal(result.message.configProps.sheetMask.length, 4);
+});
+
+test('routing rejects a missing or incorrectly sized hide mask', async () => {
+  const harness = await createRouterHarness();
+
+  await assert.rejects(
+    harness.route({ sheetMask: null }),
+    /Upload and detect a leather hide/
+  );
+  await assert.rejects(
+    harness.route({ sheetMask: new Uint8Array(3) }),
+    /Upload and detect a leather hide/
+  );
+});
+
+test('routing rejects a missing nesting worker', async () => {
+  const harness = await createRouterHarness();
+
+  await assert.rejects(
+    harness.routeWithoutWorker(),
+    /Nesting Worker instance is required/
+  );
+});

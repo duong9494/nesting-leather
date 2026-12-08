@@ -1,0 +1,40 @@
+<section class="section-card">
+  <cad-section-title>Algorithm</cad-section-title>
+  <div class="section-body field-grid">
+    <cad-numeric-field
+      id="generationsInput"
+      label="Generations"
+      [value]="config().GA.GENERATIONS"
+      [min]="1"
+      [disabled]="!configFormService.ready()"
+      (valueChange)="onConfigChange('generations', $event)"
+    />
+    <cad-numeric-field
+      id="populationInput"
+      label="Population Size"
+      [value]="config().GA.POPULATION_SIZE"
+      [min]="1"
+      [disabled]="!configFormService.ready()"
+      (valueChange)="onConfigChange('population', $event)"
+    />
+    <cad-numeric-field
+      id="mutationInput"
+      label="Mutation Rate"
+      [value]="config().GA.MUTATION_RATE"
+      [min]="0"
+      [max]="1"
+      [step]="0.05"
+      [disabled]="!configFormService.ready()"
+      (valueChange)="onConfigChange('mutation', $event)"
+    />
+    <cad-numeric-field
+      id="paddingInput"
+      label="Part Spacing (mm)"
+      [value]="config().paddingMM"
+      [min]="0.1"
+      [step]="0.1"
+      [disabled]="!configFormService.ready()"
+      (valueChange)="onConfigChange('padding', $event)"
+    />
+  </div>
+</section>

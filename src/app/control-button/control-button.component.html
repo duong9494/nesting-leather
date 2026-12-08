@@ -1,0 +1,13 @@
+<button
+  [id]="id"
+  class="control-button"
+  [class.primary]="variant === 'primary'"
+  [class.ghost]="variant === 'ghost'"
+  [class.danger]="variant === 'danger'"
+  [class.full-width]="fullWidth"
+  type="button"
+  [disabled]="disabled"
+  (click)="clicked.emit()"
+>
+  <ng-content></ng-content>
+</button>

@@ -1,0 +1,87 @@
+import { inject, Injectable } from '@angular/core';
+import { buildDynamicConfig, sanitizeNumber } from './config-defaults';
+import { ConfigStateService } from './config-state.service';
+import { resizeSheetMask } from '../modules/sheet-mask';
+import {
+  ConfigFormCommandsBridgeService,
+  type ConfigFormField,
+  type ConfigFormValues,
+} from './config-form-commands-bridge.service';
+
+@Injectable({ providedIn: 'root' })
+export class ConfigFormService {
+  private readonly configState = inject(ConfigStateService);
+  private readonly configFormCommands = inject(ConfigFormCommandsBridgeService);
+  readonly ready = this.configFormCommands.ready;
+
+  update(field: ConfigFormField, values: ConfigFormValues): void {
+    const currentConfig = this.configState.config();
+
+    if (field === 'sheetWidth' || field === 'sheetHeight') {
+      const widthMM = (Number.isFinite(values.width) && values.width >= 0.1
+        ? values.width
+        : 1) * 1000;
+      const heightMM = (Number.isFinite(values.height) && values.height >= 0.1
+        ? values.height
+        : 1) * 1000;
+      const nextConfig = buildDynamicConfig(widthMM, heightMM);
+      if (currentConfig.sheetMaskSource) {
+        nextConfig.sheetMaskSource = currentConfig.sheetMaskSource;
+        nextConfig.sheetMask = resizeSheetMask(
+          currentConfig.sheetMaskSource,
+          nextConfig.widthPX,
+          nextConfig.heightPX
+        );
+      }
+      nextConfig.GA = {
+        ...currentConfig.GA,
+        GENERATIONS: sanitizeNumber(values.generations, currentConfig.GA.GENERATIONS, {
+          min: 1,
+          integer: true,
+        }),
+        POPULATION_SIZE: sanitizeNumber(values.population, currentConfig.GA.POPULATION_SIZE, {
+          min: 1,
+          integer: true,
+        }),
+        MUTATION_RATE: sanitizeNumber(values.mutation, currentConfig.GA.MUTATION_RATE, {
+          min: 0,
+          max: 1,
+        }),
+      };
+      nextConfig.paddingMM = sanitizeNumber(values.padding, nextConfig.paddingMM, { min: 0.1 });
+      nextConfig.paddingPX = Math.max(
+        1,
+        Math.ceil(nextConfig.paddingMM * nextConfig.CURRENT_SCALE)
+      );
+      this.configState.setConfig(nextConfig);
+    } else if (field === 'generations' || field === 'population' || field === 'mutation') {
+      this.configState.setConfig({
+        ...currentConfig,
+        GA: {
+          ...currentConfig.GA,
+          GENERATIONS: sanitizeNumber(values.generations, currentConfig.GA.GENERATIONS, {
+            min: 1,
+            integer: true,
+          }),
+          POPULATION_SIZE: sanitizeNumber(values.population, currentConfig.GA.POPULATION_SIZE, {
+            min: 1,
+            integer: true,
+          }),
+          MUTATION_RATE: sanitizeNumber(values.mutation, currentConfig.GA.MUTATION_RATE, {
+            min: 0,
+            max: 1,
+          }),
+        },
+      });
+    } else if (field === 'padding') {
+      const paddingMM = sanitizeNumber(values.padding, currentConfig.paddingMM, { min: 0.1 });
+      this.configState.setConfig({
+        ...currentConfig,
+        paddingMM,
+        paddingPX: Math.max(1, Math.ceil(paddingMM * currentConfig.CURRENT_SCALE)),
+      });
+    }
+
+    this.configFormCommands.dispatch(field, values);
+  }
+}

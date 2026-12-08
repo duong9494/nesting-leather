@@ -1,0 +1,18 @@
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 6px;
+}
+
+h2 {
+  flex: 1;
+  margin: 0;
+  padding-left: 6px;
+  border-left: 2px solid #556b2f;
+  color: #556b2f;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}

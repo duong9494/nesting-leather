@@ -1,0 +1,103 @@
+<section class="section-card import-card">
+  <cad-section-title>
+    Import DXF / XML
+    <span title-action id="pieceCount" class="count-badge">{{ partLibrary.filteredPieces().length }}</span>
+  </cad-section-title>
+  <div class="section-body">
+    <label class="upload-button">
+      <span>Choose .DXF or .XML file</span>
+      <input id="fileInput" type="file" accept=".dxf,.xml"
+        [disabled]="!cadUploadCommands.ready()" (change)="onFileSelected($event)">
+    </label>
+
+    <label class="material-field" [hidden]="partLibrary.materials().length === 0">
+      <span>Material</span>
+      <select
+        id="materialSelect"
+        [value]="partLibrary.selectedMaterial()"
+        [disabled]="!partLibraryCommands.ready()"
+        (change)="onMaterialChange($event)"
+      >
+        @for (material of partLibrary.materials(); track material) {
+          <option [value]="material">{{ material }}</option>
+        }
+      </select>
+    </label>
+
+    <section id="partQuantitiesSection" [hidden]="partLibrary.pieces().length === 0">
+      <div class="quantity-toolbar">
+        <div class="quantity-heading">Part Quantities</div>
+        <div class="quantity-toolbar-controls">
+          <label class="select-all-pieces-control">
+            <input
+              type="checkbox"
+              [checked]="partLibrary.allPiecesSelected()"
+              [disabled]="!partLibraryCommands.ready()"
+              aria-label="Select all parts for nesting"
+              (change)="onAllPiecesSelectedChange($event)"
+            >
+            All parts
+          </label>
+          <label class="quantity-multiplier-control" for="quantityMultiplierInput">
+            ×
+            <input
+              id="quantityMultiplierInput"
+              class="quantity-multiplier"
+              type="number"
+              min="0"
+              max="500"
+              step="1"
+              value="1"
+              [disabled]="!partLibraryCommands.ready() || !partLibrary.allPiecesSelected()"
+              aria-label="Multiply quantities for selected material"
+              title="Change this value to multiply all quantities in the selected material"
+              (change)="onQuantityMultiplierChange($event)"
+            >
+          </label>
+        </div>
+      </div>
+      <div id="piecesList" class="pieces-list">
+        @if (partLibrary.filteredPieces().length === 0) {
+          <p class="empty-message">
+            {{ partLibrary.pieces().length === 0 ? 'Load a supported file to display parts.' : 'No parts found for the selected material.' }}
+          </p>
+        }
+        @for (piece of partLibrary.filteredPieces(); track piece.code) {
+          <div class="piece-row">
+            <button
+              type="button"
+              class="piece-name"
+              [disabled]="!partLibraryCommands.ready() ||
+                !nestingControls.nestingComplete() ||
+                !partLibrary.includedPieceCodes().includes(piece.code)"
+              [title]="piece.name || piece.code"
+              (click)="focusPiece(piece.code)"
+            >
+              {{ piece.name || piece.code }}
+            </button>
+            <label class="piece-selection-control">
+              <input
+                type="checkbox"
+                [checked]="partLibrary.includedPieceCodes().includes(piece.code)"
+                [disabled]="!partLibraryCommands.ready()"
+                [attr.aria-label]="'Include ' + (piece.name || piece.code) + ' in nesting'"
+                (change)="onPieceIncludedChange($event, piece.code)"
+              >
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="500"
+              step="1"
+              [disabled]="!partLibraryCommands.ready()"
+              [value]="partLibrary.quantities()[piece.code] ?? 1"
+              [attr.data-previous-value]="partLibrary.quantities()[piece.code] ?? 1"
+              [attr.aria-label]="'Quantity for ' + (piece.name || piece.code)"
+              (change)="onQuantityChange($event, piece.code)"
+            >
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+</section>

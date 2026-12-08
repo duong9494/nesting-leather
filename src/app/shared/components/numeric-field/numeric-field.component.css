@@ -1,0 +1,45 @@
+.number-field {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.number-field--vertical {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+label {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+input {
+  width: 68px;
+  min-width: 48px;
+  padding: 4px 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #fff;
+  color: #1e293b;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.number-field--vertical input {
+  width: 100%;
+}
+
+input:focus {
+  border-color: #556b2f;
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(85 107 47 / 12%);
+}

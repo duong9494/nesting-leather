@@ -1,0 +1,23 @@
+<section class="section-card">
+  <cad-section-title>Sheet Dimensions</cad-section-title>
+  <div class="section-body field-grid">
+    <cad-numeric-field
+      id="sheetWidthInput"
+      label="Width (m)"
+      [value]="config().sheetWidthMM / 1000"
+      [min]="0.1"
+      [step]="0.01"
+      [disabled]="!configFormService.ready()"
+      (valueChange)="onConfigChange('sheetWidth', $event)"
+    />
+    <cad-numeric-field
+      id="sheetHeightInput"
+      label="Length (m)"
+      [value]="config().sheetHeightMM / 1000"
+      [min]="0.1"
+      [step]="0.01"
+      [disabled]="!configFormService.ready()"
+      (valueChange)="onConfigChange('sheetHeight', $event)"
+    />
+  </div>
+</section>

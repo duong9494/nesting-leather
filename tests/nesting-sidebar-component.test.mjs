@@ -1,0 +1,458 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const appUrl = new URL('../src/app/', import.meta.url);
+const tokenNames = [
+  'ConfigStateService',
+  'NestingControlsStateService',
+  'PartLibraryStateService',
+  'PartLibraryCommandsBridgeService',
+  'ConfigFormService',
+  'CadUploadCommandsBridgeService',
+  'NestingCommandsBridgeService',
+];
+const tokens = Object.fromEntries(tokenNames.map((name) => [name, class {}]));
+const services = {
+  ConfigStateService: {
+    config: () => ({
+      sheetWidthMM: 2400,
+      sheetHeightMM: 1200,
+      GA: { GENERATIONS: 75, POPULATION_SIZE: 120, MUTATION_RATE: 0.15 },
+      paddingMM: 4,
+    }),
+  },
+  NestingControlsStateService: {
+    nestingComplete: () => nestingComplete,
+  },
+  PartLibraryStateService: {
+    filteredPieces: () => [],
+    pieces: () => [],
+    materials: () => [],
+    quantities: () => ({}),
+    selectedMaterial: () => '',
+    setSelectedMaterial: (material) => selectedMaterials.push(material),
+    allPiecesSelected: () => true,
+    includedPieceCodes: () => includedPieceCodes,
+    setAllPiecesSelected: (selected) => allPieceSelectionUpdates.push(selected),
+    setPieceIncluded: (...args) => pieceInclusionUpdates.push(args),
+    setQuantity: (...args) => quantityUpdates.push(args),
+    updateQuantities: (value) => bulkQuantityUpdates.push(value),
+  },
+  PartLibraryCommandsBridgeService: {
+    ready: () => true,
+    dispatch: (command) => dispatchedPartCommands.push(command),
+  },
+  ConfigFormService: {
+    ready: () => true,
+    update: (...args) => configUpdates.push(args),
+  },
+  CadUploadCommandsBridgeService: {
+    ready: () => true,
+    dispatch: (file) => dispatchedUploadFiles.push(file),
+  },
+  NestingCommandsBridgeService: {
+    ready: () => true,
+    dispatch: (command) => dispatchedNestingCommands.push(command),
+  },
+};
+const dispatchedPartCommands = [];
+const dispatchedUploadFiles = [];
+const dispatchedNestingCommands = [];
+const configUpdates = [];
+const selectedMaterials = [];
+const allPieceSelectionUpdates = [];
+const pieceInclusionUpdates = [];
+let includedPieceCodes = [];
+let nestingComplete = false;
+const quantityUpdates = [];
+const bulkQuantityUpdates = [];
+const inputValidity = [];
+
+class EventEmitter {
+  listeners = [];
+  emit(value) {
+    for (const listener of this.listeners) listener(value);
+  }
+}
+
+class InputElement {
+  constructor({ type = 'number', value = '', files = [], checked = false } = {}) {
+    this.type = type;
+    this.value = value;
+    this.files = files;
+    this.checked = checked;
+    this.dataset = {};
+    this.validityMessage = '';
+    this.validityReports = 0;
+  }
+
+  setCustomValidity(message) {
+    this.validityMessage = message;
+    inputValidity.push(message);
+  }
+
+  reportValidity() {
+    this.validityReports += 1;
+    return !this.validityMessage;
+  }
+}
+
+const angularCore = {
+  Component: () => (target) => target,
+  EventEmitter,
+  Input: () => () => {},
+  inject: (token) => {
+    const name = tokenNames.find((serviceName) => tokens[serviceName] === token);
+    assert(name, `Unexpected injection token: ${token.name}`);
+    return services[name];
+  },
+  Output: () => () => {},
+};
+
+function compileComponent(fileName, dependencies) {
+  const componentUrl = new URL(fileName, appUrl);
+  const source = readFileSync(componentUrl, 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      experimentalDecorators: true,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const componentDependencies = {
+    '@angular/core': angularCore,
+    ...dependencies,
+  };
+  const context = vm.createContext({
+    exports: {},
+    HTMLInputElement: InputElement,
+    require: (specifier) => {
+      assert(Object.hasOwn(componentDependencies, specifier), `Unexpected import: ${specifier}`);
+      return componentDependencies[specifier];
+    },
+  });
+  vm.runInContext(outputText, context, { filename: componentUrl.href });
+  return context.exports;
+}
+
+const configStateDependency = {
+  '../../../store/config-state.service': { ConfigStateService: tokens.ConfigStateService },
+};
+const configFormDependencies = {
+  ...configStateDependency,
+  '../../../store/config-form.service': { ConfigFormService: tokens.ConfigFormService },
+  '../../store/config-state.service': { ConfigStateService: tokens.ConfigStateService },
+  '../../store/config-form.service': { ConfigFormService: tokens.ConfigFormService },
+  '../../shared/components/numeric-field/numeric-field.component': {
+    NumericFieldComponent: class {},
+  },
+  '../../shared/components/sidebar-section-title/sidebar-section-title.component': {
+    SidebarSectionTitleComponent: class {},
+  },
+};
+const partLibraryDependencies = {
+  '../../../store/part-library-state.service': { PartLibraryStateService: tokens.PartLibraryStateService },
+  '../../../store/part-library-commands-bridge.service': {
+    PartLibraryCommandsBridgeService: tokens.PartLibraryCommandsBridgeService,
+  },
+  '../../../store/cad-upload-commands-bridge.service': {
+    CadUploadCommandsBridgeService: tokens.CadUploadCommandsBridgeService,
+  },
+  '../../../store/nesting-controls-state.service': {
+    NestingControlsStateService: tokens.NestingControlsStateService,
+  },
+  '../../shared/components/sidebar-section-title/sidebar-section-title.component': {
+    SidebarSectionTitleComponent: class {},
+  },
+};
+const [
+  { NestingSidebarComponent },
+  { SheetDimensionsComponent },
+  { NestingAlgorithmSettingsComponent },
+  { FileImportComponent },
+  { NestingControlsComponent },
+] = [
+  compileComponent('nesting-sidebar/nesting-sidebar.component.ts', {
+    ...configFormDependencies,
+    './sheet-dimensions/sheet-dimensions.component': { SheetDimensionsComponent: class {} },
+    './algorithm-settings/nesting-algorithm-settings.component': {
+      NestingAlgorithmSettingsComponent: class {},
+    },
+    './file-import/file-import.component': { FileImportComponent: class {} },
+    './leather-sheet/leather-sheet.component': { LeatherSheetComponent: class {} },
+    './nesting-controls/nesting-controls.component': { NestingControlsComponent: class {} },
+    './models/config-field-change': {},
+  }),
+  compileComponent(
+    'nesting-sidebar/sheet-dimensions/sheet-dimensions.component.ts',
+    configFormDependencies
+  ),
+  compileComponent(
+    'nesting-sidebar/algorithm-settings/nesting-algorithm-settings.component.ts',
+    configFormDependencies
+  ),
+  compileComponent('nesting-sidebar/file-import/file-import.component.ts', partLibraryDependencies),
+  compileComponent('nesting-sidebar/nesting-controls/nesting-controls.component.ts', {
+    '../../../store/nesting-controls-state.service': {
+      NestingControlsStateService: tokens.NestingControlsStateService,
+    },
+    '../../../store/nesting-commands-bridge.service': {
+      NestingCommandsBridgeService: tokens.NestingCommandsBridgeService,
+    },
+    '../../control-button/control-button.component': { ControlButtonComponent: class {} },
+    '../../shared/components/sidebar-section-title/sidebar-section-title.component': {
+      SidebarSectionTitleComponent: class {},
+    },
+  }),
+];
+
+const { NumericFieldComponent } = compileComponent(
+  'shared/components/numeric-field/numeric-field.component.ts',
+  {}
+);
+
+function assertJsonEqual(actual, expected) {
+  assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected);
+}
+
+test('sidebar contains the four extracted standalone sections', () => {
+  const template = readFileSync(new URL('nesting-sidebar/nesting-sidebar.component.html', appUrl), 'utf8');
+  assert.match(template, /<cad-sheet-dimensions/);
+  assert.match(template, /<cad-nesting-algorithm-settings/);
+  assert.match(template, /<cad-file-import\s*\/>/);
+  assert.match(template, /<cad-nesting-controls\s*\/>/);
+});
+
+test('sidebar sections use the shared title component', () => {
+  const sectionTemplates = [
+    'nesting-sidebar/sheet-dimensions/sheet-dimensions.component.html',
+    'nesting-sidebar/algorithm-settings/nesting-algorithm-settings.component.html',
+    'nesting-sidebar/file-import/file-import.component.html',
+    'nesting-sidebar/nesting-controls/nesting-controls.component.html',
+  ].map((fileName) => readFileSync(new URL(fileName, appUrl), 'utf8'));
+
+  for (const template of sectionTemplates) {
+    assert.match(template, /<cad-section-title>/);
+  }
+  assert.match(sectionTemplates[2], /title-action id="pieceCount"/);
+});
+
+test('sidebar numeric fields share the reusable numeric input component', () => {
+  const templates = [
+    'nesting-sidebar/sheet-dimensions/sheet-dimensions.component.html',
+    'nesting-sidebar/algorithm-settings/nesting-algorithm-settings.component.html',
+  ].map((fileName) => readFileSync(new URL(fileName, appUrl), 'utf8'));
+
+  for (const template of templates) {
+    assert.match(template, /<cad-numeric-field/);
+  }
+  assert.match(templates[1], /label="Generations"/);
+  assert.match(templates[1], /\[min\]="0"[\s\S]*\[max\]="1"/);
+});
+
+test('numeric field emits a number when its input changes', () => {
+  const field = new NumericFieldComponent();
+  const values = [];
+  const inputEvents = [];
+  field.valueChange.listeners.push((value) => values.push(value));
+  field.inputChange.listeners.push((event) => inputEvents.push(event));
+  const event = { currentTarget: new InputElement({ value: '75' }) };
+
+  field.onChange(event);
+
+  assert.deepEqual(values, [75]);
+  assert.deepEqual(inputEvents, [event]);
+});
+
+test('sidebar applies config change while preserving the other current fields', () => {
+  const component = new NestingSidebarComponent();
+
+  component.onConfigChange({ field: 'mutation', value: 0.25 });
+
+  assert.equal(configUpdates.length, 1);
+  assert.equal(configUpdates[0][0], 'mutation');
+  assertJsonEqual(configUpdates[0][1], {
+    width: 2.4,
+    height: 1.2,
+    generations: 75,
+    population: 120,
+    mutation: 0.25,
+    padding: 4,
+  });
+});
+
+test('sheet dimensions and algorithm fields emit their changed value', () => {
+  const dimensions = new SheetDimensionsComponent();
+  const algorithm = new NestingAlgorithmSettingsComponent();
+  const changes = [];
+  dimensions.configChanged.listeners.push((change) => changes.push(change));
+  algorithm.configChanged.listeners.push((change) => changes.push(change));
+
+  dimensions.onConfigChange('sheetWidth', 2.8);
+  algorithm.onConfigChange('generations', 90);
+
+  assertJsonEqual(changes, [
+    { field: 'sheetWidth', value: 2.8 },
+    { field: 'generations', value: 90 },
+  ]);
+});
+
+test('selected files are dispatched and the file input is cleared', () => {
+  const component = new FileImportComponent();
+  const file = { name: 'parts.dxf' };
+  const input = new InputElement({
+    type: 'file',
+    value: 'C:\\fakepath\\parts.dxf',
+    files: [file],
+  });
+
+  component.onFileSelected({ currentTarget: input });
+
+  assert.equal(input.value, '');
+  assert.equal(dispatchedUploadFiles.at(-1), file);
+});
+
+test('part selection updates all and individual nesting inclusion', () => {
+  const component = new FileImportComponent();
+
+  component.onAllPiecesSelectedChange({
+    currentTarget: new InputElement({ type: 'checkbox', checked: false }),
+  });
+  component.onPieceIncludedChange({
+    currentTarget: new InputElement({ type: 'checkbox', checked: false }),
+  }, 'P1');
+
+  assert.deepEqual(allPieceSelectionUpdates.at(-1), false);
+  assert.deepEqual(pieceInclusionUpdates.at(-1), ['P1', false]);
+  assertJsonEqual(dispatchedPartCommands.slice(-2), [
+    { type: 'piece-inclusion-change' },
+    { type: 'piece-inclusion-change' },
+  ]);
+});
+
+test('empty part quantity restores the default quantity of one', () => {
+  const component = new FileImportComponent();
+  const input = new InputElement({ value: '' });
+
+  component.onQuantityChange({ currentTarget: input }, 'P1');
+
+  assert.equal(input.value, '1');
+  assert.equal(input.dataset.previousValue, '1');
+  assertJsonEqual(quantityUpdates.at(-1), ['P1', 1]);
+  assertJsonEqual(dispatchedPartCommands.at(-1), {
+    type: 'quantity-change',
+    code: 'P1',
+    quantity: 1,
+  });
+});
+
+test('invalid part quantity is reported and the previous value is restored', () => {
+  const component = new FileImportComponent();
+  const input = new InputElement({ value: '501' });
+  input.dataset.previousValue = '4';
+
+  component.onQuantityChange({ currentTarget: input }, 'P1');
+
+  assert.equal(input.validityMessage, 'Enter a whole number between 0 and 500.');
+  assert.equal(input.validityReports, 1);
+  assert.equal(input.value, '4');
+});
+
+test('valid part quantity updates state and dispatches its command', () => {
+  const component = new FileImportComponent();
+  const input = new InputElement({ value: '12' });
+
+  component.onQuantityChange({ currentTarget: input }, 'P2');
+
+  assert.equal(input.value, '12');
+  assert.equal(input.dataset.previousValue, '12');
+  assertJsonEqual(quantityUpdates.at(-1), ['P2', 12]);
+  assertJsonEqual(dispatchedPartCommands.at(-1), {
+    type: 'quantity-change',
+    code: 'P2',
+    quantity: 12,
+  });
+});
+
+test('quantity multiplier applies to visible pieces and resets its input', () => {
+  services.PartLibraryStateService.filteredPieces = () => [{ code: 'P1' }, { code: 'P2' }];
+  services.PartLibraryStateService.quantities = () => ({ P1: 2, P2: 3, P3: 7 });
+  const component = new FileImportComponent();
+  const input = new InputElement({ value: '3' });
+
+  component.onQuantityMultiplierChange({ currentTarget: input });
+
+  assert.equal(input.value, '1');
+  assertJsonEqual(bulkQuantityUpdates.at(-1), { P1: 6, P2: 9 });
+  assertJsonEqual(dispatchedPartCommands.at(-1), {
+    type: 'quantities-change',
+    quantities: { P1: 6, P2: 9 },
+  });
+  services.PartLibraryStateService.filteredPieces = () => [];
+  services.PartLibraryStateService.quantities = () => ({});
+});
+
+test('quantity multiplier rejects invalid and overflowing values', () => {
+  const component = new FileImportComponent();
+  const invalidInput = new InputElement({ value: '' });
+  component.onQuantityMultiplierChange({ currentTarget: invalidInput });
+  assert.equal(invalidInput.validityReports, 1);
+
+  services.PartLibraryStateService.filteredPieces = () => [{ code: 'P1' }];
+  services.PartLibraryStateService.quantities = () => ({ P1: 200 });
+  const overflowInput = new InputElement({ value: '3' });
+  component.onQuantityMultiplierChange({ currentTarget: overflowInput });
+  assert.equal(overflowInput.value, '1');
+  assert.equal(overflowInput.validityMessage, 'The resulting quantity must be between 0 and 500.');
+  services.PartLibraryStateService.filteredPieces = () => [];
+  services.PartLibraryStateService.quantities = () => ({});
+});
+
+test('material and focus actions dispatch part-library commands', () => {
+  const component = new FileImportComponent();
+  includedPieceCodes = ['P1'];
+  nestingComplete = true;
+
+  component.onMaterialChange({ currentTarget: { value: 'Cotton' } });
+  component.focusPiece('P1');
+
+  assert.equal(selectedMaterials.at(-1), 'Cotton');
+  assertJsonEqual(dispatchedPartCommands.slice(-2), [
+    { type: 'material-change', material: 'Cotton' },
+    { type: 'piece-focus', code: 'P1' },
+  ]);
+  includedPieceCodes = [];
+  nestingComplete = false;
+});
+
+test('piece focus is disabled until nesting is complete and the part is selected', () => {
+  const template = readFileSync(
+    new URL('nesting-sidebar/file-import/file-import.component.html', appUrl),
+    'utf8'
+  );
+
+  assert.match(template, /!nestingControls\.nestingComplete\(\)/);
+  assert.match(template, /!partLibrary\.includedPieceCodes\(\)\.includes\(piece\.code\)/);
+});
+
+test('nesting controls dispatch commands without transformation', () => {
+  const component = new NestingControlsComponent();
+
+  component.onNestingCommand('optimize');
+
+  assert.equal(dispatchedNestingCommands.at(-1), 'optimize');
+});
+
+test('nesting actions use the shared control button component', () => {
+  const template = readFileSync(
+    new URL('nesting-sidebar/nesting-controls/nesting-controls.component.html', appUrl),
+    'utf8'
+  );
+  assert.equal((template.match(/<cad-control-button/g) ?? []).length, 4);
+  assert.match(template, /Quick Preview \(1 generation\)<\/cad-control-button>/);
+  assert.match(template, /variant="danger"/);
+  assert.match(template, /clicked\)="onNestingCommand\('estimate'\)"/);
+});

@@ -1,0 +1,57 @@
+.full-width {
+  display: block;
+  width: 100%;
+}
+
+.control-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.control-button.full-width {
+  width: 100%;
+}
+
+.control-button:disabled {
+  cursor: not-allowed;
+  opacity: .52;
+}
+
+.control-button.primary {
+  border-color: transparent;
+  background: #556b2f;
+  color: #fff;
+}
+
+.control-button.primary:hover:not(:disabled) {
+  background: #465925;
+}
+
+.control-button.ghost {
+  background: #fff;
+  color: #334155;
+}
+
+.control-button.ghost:hover:not(:disabled) {
+  background: #f8fafc;
+}
+
+.control-button.danger {
+  border-color: #fecaca;
+  background: #fff;
+  color: #b91c1c;
+}
+
+.control-button.danger:hover:not(:disabled) {
+  background: #fef2f2;
+}

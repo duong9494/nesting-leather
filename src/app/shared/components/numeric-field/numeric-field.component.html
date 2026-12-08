@@ -1,0 +1,14 @@
+<div class="number-field" [class.number-field--vertical]="layout === 'vertical'">
+  <label [for]="id">{{ label }}</label>
+  <input
+    [id]="id"
+    type="number"
+    [value]="value"
+    [attr.min]="min ?? null"
+    [attr.max]="max ?? null"
+    [step]="step"
+    [disabled]="disabled"
+    [required]="required"
+    (change)="onChange($event)"
+  >
+</div>

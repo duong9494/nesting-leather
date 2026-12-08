@@ -1,0 +1,201 @@
+:root {
+  font-family: "Segoe UI", Arial, sans-serif;
+  color: #1e293b;
+  background: #f3f6fa;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  font-size: 14px;
+
+  --border: #dbe3ed;
+  --muted: #64748b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  min-width: 760px;
+  min-height: 100vh;
+  margin: 0;
+  overflow: hidden;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.app {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  min-height: 560px;
+  padding: 18px;
+  gap: 16px;
+}
+
+.sidebar {
+  display: flex;
+  flex: 0 0 354px;
+  flex-direction: column;
+  gap: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.app-heading {
+  padding: 4px 3px 6px;
+}
+
+.app-heading h1 {
+  margin: 0 0 4px;
+  font-size: 23px;
+  letter-spacing: -0.04em;
+}
+
+.app-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sidebar-panels {
+  display: contents;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.workspace {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.canvas-container {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #e8edf3;
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+}
+
+.canvas-topbar__heading {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  left: 16px;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: auto;
+}
+
+.canvas-topbar__right {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.canvas-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+#nestingCanvas:fullscreen {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  width: 100vw !important;
+  height: 100vh !important;
+  background: #e8edf3;
+}
+
+#nestingCanvas:fullscreen > canvas {
+  width: 100%;
+  height: 100%;
+}
+
+#nestingCanvas:fullscreen > .canvas-fullscreen-controls {
+  position: absolute;
+  z-index: 21;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nesting-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.nesting-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 980px) {
+  body {
+    min-width: 0;
+    overflow: auto;
+  }
+
+  .app {
+    min-height: 100vh;
+    height: auto;
+    flex-direction: column;
+    padding: 12px;
+  }
+
+  .sidebar {
+    flex: none;
+    overflow: visible;
+    padding: 0;
+  }
+
+  .workspace {
+    min-height: 55vh;
+  }
+
+}

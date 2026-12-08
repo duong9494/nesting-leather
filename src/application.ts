@@ -1,0 +1,181 @@
+import { NestingWorkerManager } from './modules/nesting-worker-manager';
+import { getActiveEntities } from './modules/nesting-data-provider';
+import { NestingWorkflowController } from './modules/nesting-workflow-controller';
+import { setupApplicationEvents } from './modules/main-event-orchestrator';
+import { createApplicationCanvasRuntime } from './modules/application-canvas-runtime';
+import { setupApplicationCommandBindings } from './modules/application-command-bindings';
+import type { NestingConfig } from './store/config-defaults';
+import type { ApplicationDependencies } from './store/application-dependencies';
+import type { ApplicationRuntimeState, NestingRunMode } from './store/application-runtime-state';
+
+export type ApplicationDisposer = () => void;
+
+export async function startApplication(
+  dependencies: ApplicationDependencies
+): Promise<ApplicationDisposer> {
+  const {
+    canvas: nestingCanvas,
+    state: applicationState,
+    commands,
+    workers,
+  } = dependencies;
+  const {
+    config: configState,
+    status: statusState,
+    nestingControls: nestingControlsState,
+    partLibrary: partLibraryState,
+    partSelection: partSelectionState,
+    nestingRun: nestingRunState,
+  } = applicationState;
+  const {
+    configForm: configFormCommandsBridge,
+    canvas: canvasCommandsBridge,
+    cadUpload: cadUploadCommandsBridge,
+    nesting: nestingCommandsBridge,
+    partLibrary: partLibraryCommandsBridge,
+  } = commands;
+
+  const state: ApplicationRuntimeState = {
+    get config() { return configState.config(); },
+    set config(config) { configState.setConfig(config); },
+    get pieces() { return partLibraryState.pieces(); },
+    get materials() { return partLibraryState.materials(); },
+    get selectedMaterial() { return partLibraryState.selectedMaterial(); },
+    get quantities() { return partLibraryState.quantities(); },
+    get includedPieceCodes() { return partLibraryState.includedPieceCodes(); },
+    get selectedPieceCode() { return partSelectionState.selectedPieceCode(); },
+    placedParts: [],
+    worker: null,
+    discardWorkerResult: false,
+    restartAfterWorker: false,
+    stopRequested: false,
+    activeRunConfig: null,
+  };
+
+  const canvasRuntime = createApplicationCanvasRuntime({
+    nestingCanvas,
+    state,
+    nestingControlsState,
+    partSelectionState,
+  });
+  const {
+    renderScene,
+    configureCamera,
+    focusNestingPiece,
+    refreshScene,
+  } = canvasRuntime;
+
+  const workerManager = new NestingWorkerManager(state, {
+    getLastRunMode: () => nestingControlsState.lastRunMode(),
+    getLastAlgorithm: () => nestingRunState.lastAlgorithm(),
+    setLastAlgorithm: (algorithm) => nestingRunState.setLastAlgorithm(algorithm),
+    setNestingComplete: (complete) => nestingControlsState.setNestingComplete(complete),
+    setNestingResultAvailable: (available) =>
+      nestingControlsState.setNestingResultAvailable(available),
+    setNestingWorkerRunning: (running) =>
+      nestingControlsState.setNestingWorkerRunning(running),
+    renderScene,
+    updateStatus,
+    refreshScene,
+    cancelGenerationPreview: () => {},
+    clearNestingResult,
+    startNestingWorkflow,
+    applyWorkerSheetConfig,
+    nestingCanvas,
+    isExportDisabled: () => nestingControlsState.exportDisabled(),
+    createDxfExportWorker: workers.createDxfExportWorker,
+  });
+  const nestingWorkflowController = new NestingWorkflowController({
+    state,
+    nestingControlsState,
+    nestingRunState,
+    workerManager,
+    getActiveEntities: () => getActiveEntities(state),
+    clearNestingResult,
+    updateStatus,
+    createNestingWorker: workers.createNestingWorker,
+  });
+
+  function updateStatus(message: string): void {
+    statusState.setNestingMessage(message);
+  }
+
+  function applyWorkerSheetConfig(config: NestingConfig): void {
+    const previousConfig = state.config;
+    state.config = { ...config, GA: { ...previousConfig.GA } };
+    configureCamera();
+  }
+
+  function clearNestingResult(): void {
+    nestingRunState.setLastAlgorithm(null);
+    nestingControlsState.setNestingComplete(false);
+    nestingControlsState.setNestingResultAvailable(false);
+    state.placedParts = [];
+    partSelectionState.clearSelection();
+    refreshScene();
+  }
+
+  function refreshQueueStatus(): void {
+    const activeCount = getActiveEntities(state).length;
+    if (activeCount > 0) {
+      updateStatus(`${activeCount} parts ready for material [${state.selectedMaterial}].`);
+    }
+  }
+
+  function restartNestingAfterInputChange(message = 'Settings updated.'): void {
+    if (state.worker) {
+      state.restartAfterWorker = false;
+      state.discardWorkerResult = true;
+      state.stopRequested = true;
+      state.worker.postMessage({ type: 'cancel' });
+    }
+    updateStatus(message);
+  }
+
+  function stopWorker(discard = false): void {
+    if (!state.worker) return;
+    state.discardWorkerResult = discard;
+    state.stopRequested = !discard;
+    state.worker.postMessage({ type: 'cancel' });
+  }
+
+  function exportNesting(): void {
+    workerManager.exportNesting(
+      () => nestingControlsState.setExporting(true),
+      () => nestingControlsState.setExporting(false)
+    );
+  }
+
+  function startNestingWorkflow(mode: NestingRunMode = 'optimize') {
+    return nestingWorkflowController.start(mode);
+  }
+
+  const disposeCommandBindings = setupApplicationCommandBindings({
+    canvasCommandsBridge,
+    configFormCommandsBridge,
+    partLibraryCommandsBridge,
+    configureCamera,
+    resizeCanvas: () => nestingCanvas.resize(),
+    focusNestingPiece,
+    clearNestingResult,
+    refreshQueueStatus,
+    restartNestingAfterInputChange,
+  });
+  const disposeApplicationEvents = setupApplicationEvents({
+    cadUploadCommandsBridge,
+    partLibraryState,
+    nestingCommandsBridge,
+    components: { statusState },
+    helpers: {
+      configureCamera,
+      startNestingWorkflow,
+      stopWorker,
+      exportNesting,
+    },
+  });
+
+  return () => {
+    disposeApplicationEvents();
+    disposeCommandBindings();
+  };
+}
