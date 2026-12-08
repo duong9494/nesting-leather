@@ -57,6 +57,7 @@ export function getActiveEntities(
         groupKey: piece.code || piece.name,
         name: piece.name || piece.code,
         type: 'LWPOLYLINE',
+        patternOnly: piece['patternOnly'] === true,
         vertices,
         previewEntities: piece.previewEntities || [],
         color: colors.get(piece.code),

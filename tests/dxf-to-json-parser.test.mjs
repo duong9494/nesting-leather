@@ -104,6 +104,42 @@ test('converts parsed block data into the established DXF result shape', () => {
   assert.match(converted.traceid, /^dxf_parsed_[0-9a-f]{8}$/);
 });
 
+test('pattern-only DXFs use closed legacy polylines and ignore labels', () => {
+  const patternOnlyDxf = [
+    '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'POLYLINE', '66', '1',
+    '0', 'VERTEX', '10', '0', '20', '0',
+    '0', 'VERTEX', '10', '10', '20', '0',
+    '0', 'VERTEX', '10', '10', '20', '5',
+    '0', 'VERTEX', '10', '0', '20', '5',
+    '0', 'VERTEX', '10', '0', '20', '0',
+    '0', 'SEQEND',
+    '0', 'POLYLINE', '66', '1',
+    '0', 'VERTEX', '10', '20', '20', '0',
+    '0', 'VERTEX', '10', '25', '20', '5',
+    '0', 'SEQEND',
+    '0', 'TEXT', '1', 'WindowBox title label',
+    '0', 'ENDSEC', '0', 'EOF',
+  ].join('\n');
+
+  const converted = moduleExports.convertDxfToDxfResJson(patternOnlyDxf, 'pattern-only.dxf');
+
+  assert.equal(converted.data.pieces.length, 1);
+  const [piece] = converted.data.pieces;
+  assert.equal(piece['patternOnly'], true);
+  assert.equal(piece.material, 'Default');
+  assert.equal(piece.name, 'DXF_ENTITY_1');
+  assert.equal(piece.pieceinfo.quantity, 1);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(piece['dxfPreviewEntities'].map((entity) => entity.type))),
+    ['POLYLINE']
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(piece.vertices)),
+    [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }]
+  );
+});
+
 test('preserves metadata parsing and vertex transforms', () => {
   const metadata = moduleExports.parseDxfTextMetadata([
     '0', 'TEXT', '1', 'Piece Name: Panel A',

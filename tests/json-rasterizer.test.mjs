@@ -114,6 +114,30 @@ test('rasterizer preserves rotation of preview and native entity data', async ()
   assert.equal(part.previewEntities[0].nativeEntity.vertices[0].bulge, 0.25);
 });
 
+test('pattern-only rasterization drops text previews but keeps geometry previews', async () => {
+  const rasterizeJsonPiece = await loadRasterizer();
+
+  const part = rasterizeJsonPiece({
+    patternOnly: true,
+    vertices: [
+      { x: 0, y: 0 },
+      { x: 4, y: 0 },
+      { x: 4, y: 2 },
+      { x: 0, y: 2 },
+    ],
+    previewEntities: [
+      { type: 'LWPOLYLINE', points: [{ x: 0, y: 0 }] },
+      { type: 'TEXT', text: 'Title' },
+      { type: 'CUSTOM', nativeEntity: { type: 'MTEXT' }, text: 'Label' },
+    ],
+  }, 0, 1, 0, { paddingPX: 0 });
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(part.previewEntities.map((entity) => entity.type))),
+    ['LWPOLYLINE']
+  );
+});
+
 test('rasterizer returns null when fewer than three valid vertices remain', async () => {
   const rasterizeJsonPiece = await loadRasterizer();
 

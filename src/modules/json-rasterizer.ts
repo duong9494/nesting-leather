@@ -40,8 +40,15 @@ interface RasterizeOptions {
     paddingPX?: number;
 }
 
+const TEXT_PREVIEW_TYPES = new Set(['TEXT', 'MTEXT', 'ATTDEF', 'ATTRIB']);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
+}
+
+function isTextPreviewEntity(entity: RasterizerPreviewEntity): boolean {
+    return TEXT_PREVIEW_TYPES.has(entity.type?.toUpperCase() || '') ||
+        TEXT_PREVIEW_TYPES.has(entity.nativeEntity?.type?.toUpperCase() || '');
 }
 
 function toPoint(value: unknown): Point | null {
@@ -253,6 +260,7 @@ export function rasterizeJsonPiece(
     const rotatedPreviewEntities = jsonPiece.previewEntities
         ?.map(toPreviewEntity)
         .filter((entity): entity is RasterizerPreviewEntity => entity !== null)
+        .filter((entity) => jsonPiece.patternOnly !== true || !isTextPreviewEntity(entity))
         .map((entity) => {
         const rotatePoint = (point: Point): Point => {
             const dx = point.x - cx;

@@ -53,6 +53,7 @@ test('active entities honor material, quantity, geometry, and stable metadata', 
       material: 'linen',
       previewVertices: squareVertices,
       previewEntities,
+      patternOnly: true,
     },
     {
       code: 'B',
@@ -76,6 +77,7 @@ test('active entities honor material, quantity, geometry, and stable metadata', 
   assert.deepEqual(Array.from(entities, ({ uid }) => uid), ['A_instance_0', 'A_instance_1']);
   assert.equal(entities[0].vertices, squareVertices);
   assert.equal(entities[0].previewEntities, previewEntities);
+  assert.equal(entities[0].patternOnly, true);
   assert.equal(entities[0].color, 'color-A');
   assert.equal(entities[0].area, 200);
   assert.equal(getActiveEntities({

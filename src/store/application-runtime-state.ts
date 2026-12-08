@@ -14,6 +14,7 @@ export interface ActiveNestingEntity extends NestingDataEntity {
   groupKey: string | undefined;
   name: string;
   type: 'LWPOLYLINE';
+  patternOnly?: boolean;
   previewEntities: unknown;
   color: string | undefined;
   area: number;

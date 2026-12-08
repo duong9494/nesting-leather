@@ -39,6 +39,19 @@ interface DxfExportWorkerMessage {
   } | null;
 }
 
+function formatRotationProgress(angles: number[] | undefined): string {
+  if (!angles?.length) return '';
+  if (angles.length === 1) return ` | Current angle: ${angles[0]}°`;
+
+  const step = angles[1] - angles[0];
+  const evenlySpaced = angles.every((angle, index) =>
+    index === 0 || Math.abs(angle - angles[index - 1] - step) < 1e-6
+  );
+  if (!evenlySpaced) return ` | Current angles: ${angles.length} rotations`;
+
+  return ` | Current angles: ${angles[0]}°–${angles[angles.length - 1]}° (${step}° step)`;
+}
+
 interface NestingWorkerManagerCallbacks {
   getLastRunMode(): NestingRunMode;
   getLastAlgorithm(): string | null;
@@ -84,9 +97,7 @@ export class NestingWorkerManager {
         const progressLabel = this.callbacks.getLastRunMode() === 'estimate'
           ? 'Quick preview — Leather free rotation'
           : 'Leather free-rotation nesting';
-        const rotationProgress = Array.isArray(data.rotationAngles)
-          ? ` | Current generation angles: ${data.rotationAngles.join('° / ')}°`
-          : '';
+        const rotationProgress = formatRotationProgress(data.rotationAngles);
         this.callbacks.updateStatus(
           `${progressLabel} — Gen: ${data.generation} | Best at: ${data.bestGen || 1}${rotationProgress}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts`
         );

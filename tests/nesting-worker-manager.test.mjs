@@ -108,6 +108,25 @@ test('completed preview stores placements and reports nesting progress without m
   assert.equal(harness.events.some(([type, value]) => type === 'running' && value === false), true);
 });
 
+test('generation progress summarizes evenly spaced rotation angles', async () => {
+  const harness = await createHarness();
+  const rotationAngles = Array.from({ length: 72 }, (_, index) => index * 5);
+
+  harness.worker.onmessage({
+    data: {
+      type: 'generation',
+      generation: 3,
+      bestGen: 2,
+      rotationAngles,
+      parts: [{ uid: 'p1', x: 10, y: 20, rotation: 90 }],
+    },
+  });
+
+  const status = harness.events.find(([type]) => type === 'status')?.[1];
+  assert.match(status, /Current angles: 0°–355° \(5° step\)/);
+  assert.doesNotMatch(status, /0° \/ 5° \/ 10°/);
+});
+
 test('cancellation clears run state and restarts only when requested', async () => {
   const harness = await createHarness();
   harness.state.restartAfterWorker = true;

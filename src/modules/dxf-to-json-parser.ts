@@ -63,10 +63,13 @@ function addStandaloneEntityContours(
         ParsedDxfGeometry,
         'blocksGeometry' | 'blocksContours' | 'blocksContourOrigins' |
         'blocksPreviewEntities' | 'blocksMetaInfo'
-    >
+    >,
+    patternOnly: boolean
 ): void {
     const records = getEntityRecords(entityLines);
-    const metadata = parseDxfTextMetadata(entityLines);
+    const metadata = patternOnly
+        ? { pieceName: '', materialName: 'Default', quantity: 1 }
+        : parseDxfTextMetadata(entityLines);
     let contourIndex = 0;
 
     for (let index = 0; index < records.length;) {
@@ -83,6 +86,18 @@ function addStandaloneEntityContours(
         }
 
         index = nextIndex;
+        if (patternOnly && contour && !contour.closed && contour.points.length >= 4) {
+            const first = contour.points[0];
+            const last = contour.points[contour.points.length - 1];
+            const coordinateScale = contour.points.reduce(
+                (scale, point) => Math.max(scale, Math.abs(point.x), Math.abs(point.y)),
+                1
+            );
+            const tolerance = Math.max(1e-5, coordinateScale * 1e-8);
+            if ((first.x - last.x) ** 2 + (first.y - last.y) ** 2 <= tolerance * tolerance) {
+                contour = { ...contour, points: contour.points.slice(0, -1), closed: true };
+            }
+        }
         if (!contour?.closed || contour.points.length < 3) continue;
 
         const layer = record.pairs.find(([code]) => code === '8')?.[1] || '';
@@ -118,7 +133,10 @@ function addStandaloneEntityContours(
  * @param {string} dxfContent
  * @returns {{ blocksGeometry: Record<string, {x:number,y:number}[]>, blocksMetaInfo: Record<string, {name:string, material:string, quantity:number}>, insertCounts: Record<string, number> }}
  */
-export function parseDxfGeometry(dxfContent = ''): ParsedDxfGeometry {
+export function parseDxfGeometry(
+    dxfContent = '',
+    { patternOnly = false }: { patternOnly?: boolean } = {}
+): ParsedDxfGeometry {
     const lines = dxfContent.split(/\r?\n/).map((line) => line.trim());
     const blocksGeometry: ParsedDxfGeometry['blocksGeometry'] = {};
     const blocksContours: ParsedDxfGeometry['blocksContours'] = {};
@@ -154,7 +172,9 @@ export function parseDxfGeometry(dxfContent = ''): ParsedDxfGeometry {
                 index += 2;
             }
 
-            const metadata = parseDxfTextMetadata(blockLines);
+            const metadata = patternOnly
+                ? { pieceName: '', materialName: 'Default', quantity: 1 }
+                : parseDxfTextMetadata(blockLines);
             const outerContour = extractOuterContour(blockLines);
             const previewEntities = extractBlockPreviewEntities(blockLines);
             const blockOuterContours = outerContour.length > 0 ? [outerContour] : [];
@@ -247,7 +267,7 @@ export function parseDxfGeometry(dxfContent = ''): ParsedDxfGeometry {
             blocksContourOrigins,
             blocksPreviewEntities,
             blocksMetaInfo,
-        });
+        }, patternOnly);
     }
 
     return {
@@ -317,7 +337,10 @@ export function convertDxfToDxfResJson(
     dxfContent: string,
     originalFilename = 'CDC19_san xuat.dxf'
 ): DxfResJson {
-    const dxfDocument = parseDxfDocument(dxfContent);
+    const sourceLines = dxfContent.split(/\r?\n/).map((line) => line.trim());
+    const fileMetadata = parseDxfTextMetadata(sourceLines);
+    const patternOnly = !fileMetadata.pieceName && fileMetadata.materialName === 'Default';
+    const dxfDocument = patternOnly ? null : parseDxfDocument(dxfContent);
     const {
         blocksGeometry,
         blocksContours,
@@ -326,7 +349,7 @@ export function convertDxfToDxfResJson(
         blocksMetaInfo,
         insertCounts,
         insertInstances
-    } = parseDxfGeometry(dxfContent);
+    } = parseDxfGeometry(dxfContent, { patternOnly });
     const fallbackPreviewByBlock = new Map(
         Object.entries(blocksPreviewEntities).map(([name, entities]) => [
             name.toLowerCase(),
@@ -351,16 +374,23 @@ export function convertDxfToDxfResJson(
                     meta.quantity || 1
                 );
                 piece['dxfRawVertices'] = transformedPoints.map(({ x, y }) => ({ x, y }));
-                const previewEntities = extractDxfDocumentPreviewEntities(
-                    dxfDocument,
-                    blockCode,
-                    transform,
-                    fallbackPreviewByBlock,
-                    blocksContourOrigins[blockCode]
-                );
-                piece['dxfPreviewEntities'] = previewEntities.length > 0
-                    ? previewEntities
-                    : blocksPreviewEntities[blockCode] || [];
+                const previewEntities = dxfDocument
+                    ? extractDxfDocumentPreviewEntities(
+                        dxfDocument,
+                        blockCode,
+                        transform,
+                        fallbackPreviewByBlock,
+                        blocksContourOrigins[blockCode]
+                    )
+                    : [];
+                piece['dxfPreviewEntities'] = (
+                    previewEntities.length > 0
+                        ? previewEntities
+                        : blocksPreviewEntities[blockCode] || []
+                ).filter((entity) => !patternOnly || !['TEXT', 'MTEXT', 'ATTDEF', 'ATTRIB'].includes(
+                    entity.type.toUpperCase()
+                ));
+                piece['patternOnly'] = patternOnly;
                 piece['_insertIndex'] = transformIndex;
                 piecesArray.push(piece);
             });

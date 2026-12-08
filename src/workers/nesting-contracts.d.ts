@@ -13,6 +13,7 @@ export interface NestingPart {
   groupKey?: string;
   color?: string;
   area?: unknown;
+  patternOnly?: boolean;
   w?: number;
   h?: number;
   x?: number;
