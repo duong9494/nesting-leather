@@ -20,7 +20,10 @@ export interface GridCollisionNestingOptions {
   shufflePartGroupsEachGeneration?: boolean;
   interlockingPreference?: boolean;
   allowInterlocking?: boolean;
+  sheetEdgeClearanceMM?: number;
 }
+
+export const GRID_COLLISION_NESTING_ALGORITHM: string;
 
 export function runGridCollisionNesting(
   options: GridCollisionNestingOptions

@@ -167,6 +167,7 @@ test('Grid Collision evaluates rotation sets and reports the best layout preview
     configProps: createConfig({ GENERATIONS: 2, POPULATION_SIZE: 1 }),
     signal: new AbortController().signal,
     rotationAngleSets: [[0], [90]],
+    sheetEdgeClearanceMM: 7,
     preservePartOrder: true,
     onGenerationPreview(preview) {
       calls.previews.push(preview);
@@ -185,6 +186,8 @@ test('Grid Collision evaluates rotation sets and reports the best layout preview
   assert.equal(result.parts[0].sourcePreviewEntities[0], 'source-preview');
   assert.equal(calls.geometryOptions[0].interlockingPreference, false);
   assert.equal(calls.geometryOptions[0].allowInterlocking, false);
+  assert.equal(calls.geometryOptions[0].clearanceMM, 2);
+  assert.equal(calls.geometryOptions[0].sheetPaddingPX, 112);
   assert.equal(result.bestGen, 1);
   assert.deepEqual(calls.previews.map((preview) => Array.from(preview.rotationAngles)), [[0], [90]]);
   assert.equal(calls.previews[0].parts.length, 2);

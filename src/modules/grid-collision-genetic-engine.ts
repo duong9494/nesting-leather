@@ -40,6 +40,8 @@ import type {
     RotationAngle,
 } from '../workers/nesting-contracts';
 
+export const GRID_COLLISION_NESTING_ALGORITHM = 'runGridCollisionNesting';
+
 const POSITION_SUBPIXEL_SCALE = 16;
 const DEFAULT_POPULATION_SIZE = 5;
 const DEFAULT_GENERATION_COUNT = 16;
@@ -71,9 +73,14 @@ export async function runGridCollisionNesting({
     shufflePartGroupsEachGeneration = false,
     interlockingPreference = false,
     allowInterlocking = interlockingPreference,
+    sheetEdgeClearanceMM,
 }: GridCollisionNestingOptions): Promise<NestingEngineResult> {
     if (signal?.aborted) return { parts: [], bestGen: 1 };
     const { widthPX, heightPX, paddingMM, CURRENT_SCALE } = configProps;
+    const sheetEdgeClearance = sheetEdgeClearanceMM ?? paddingMM;
+    if (!Number.isFinite(sheetEdgeClearance) || sheetEdgeClearance < 0) {
+        throw new RangeError('Sheet edge clearance must be a non-negative number.');
+    }
     const populationSize = configProps.GA?.POPULATION_SIZE || DEFAULT_POPULATION_SIZE;
     const configuredMutationRate = Number(configProps.GA?.MUTATION_RATE);
     const mutationRate = Number.isFinite(configuredMutationRate)
@@ -398,7 +405,7 @@ export async function runGridCollisionNesting({
                     pixelsPerMM: CURRENT_SCALE,
                     clearanceMM: paddingMM,
                     sheetPaddingPX: Math.ceil(
-                        paddingMM * CURRENT_SCALE * POSITION_SUBPIXEL_SCALE
+                        sheetEdgeClearance * CURRENT_SCALE * POSITION_SUBPIXEL_SCALE
                     ),
                     positionSubpixelScale: POSITION_SUBPIXEL_SCALE,
                     interlockingPreference,

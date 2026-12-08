@@ -1,5 +1,10 @@
 import { rasterizeJsonPiece } from '../modules/json-rasterizer';
 import {
+  GRID_COLLISION_NESTING_ALGORITHM,
+  runGridCollisionNesting,
+} from '../modules/grid-collision-genetic-engine';
+import { GRID_COLLISION_ROTATION_ANGLES } from '../modules/grid-collision-genetic-helpers';
+import {
   createSafeLayout,
 } from '../modules/safe-layout';
 import {
@@ -9,6 +14,7 @@ import {
   LEATHER_ROTATION_STEP_DEGREES,
   runLeatherFreeRotationNesting,
 } from '../modules/leather-free-rotation-nesting-engine';
+import { SHEET_EDGE_CLEARANCE_MM } from '../modules/sheet-mask';
 import { NESTING_SHEET_GAP_MM } from '../store/config-defaults';
 
 import type { NestingConfig as AppNestingConfig } from '../store/config-defaults';
@@ -130,28 +136,46 @@ function runNestingAlgorithm(context: {
   signal: AbortSignal;
   onPreview: (progress: NestingGenerationPreview) => void;
 }): Promise<NestingEngineResult> {
-  if (context.algorithm !== LEATHER_NESTING_ALGORITHM) {
+  const isLeatherNesting = context.algorithm === LEATHER_NESTING_ALGORITHM;
+  const isRectangularNesting = context.algorithm === GRID_COLLISION_NESTING_ALGORITHM;
+  if (!isLeatherNesting && !isRectangularNesting) {
     throw new RangeError(`Unsupported nesting algorithm: ${context.algorithm}`);
   }
+
   workerScope.postMessage({
     type: 'status_update',
-    message: `Leather GPU free-rotation engine: optimizing the detected hide with ${LEATHER_FREE_ROTATION_ANGLES.length} rotations at ${LEATHER_ROTATION_STEP_DEGREES}° steps and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`,
+    message: isLeatherNesting
+      ? `Leather GPU free-rotation engine: optimizing the detected hide with ${LEATHER_FREE_ROTATION_ANGLES.length} rotations at ${LEATHER_ROTATION_STEP_DEGREES}° steps and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`
+      : `Rectangular sheet GPU nesting: ${context.configProps.sheetWidthMM} × ${context.configProps.sheetHeightMM} mm, with ${SHEET_EDGE_CLEARANCE_MM} mm edge clearance.`,
   });
-  return runLeatherFreeRotationNesting({
+  const onGenerationPreview = (preview: NestingGenerationPreview): void => {
+    const totalGenerations = Math.max(
+      1,
+      Number(context.configProps.GA?.GENERATIONS) || 16
+    );
+    workerScope.postMessage({
+      type: 'status_update',
+      message: `${isLeatherNesting ? 'Leather free rotation' : 'Rectangular sheet'}: generation ` +
+        `${preview.generation}/${totalGenerations}; ${preview.parts.length}/${context.baseParts.length} patterns placed.`,
+    });
+    context.onPreview(preview);
+  };
+
+  if (isLeatherNesting) {
+    return runLeatherFreeRotationNesting({
+      baseParts: context.baseParts,
+      configProps: context.configProps,
+      signal: context.signal,
+      onGenerationPreview,
+    });
+  }
+  return runGridCollisionNesting({
     baseParts: context.baseParts,
     configProps: context.configProps,
     signal: context.signal,
-    onGenerationPreview: (preview) => {
-      const totalGenerations = Math.max(
-        1,
-        Number(context.configProps.GA?.GENERATIONS) || 16
-      );
-      workerScope.postMessage({
-        type: 'status_update',
-        message: `Leather GPU free rotation: generation ${preview.generation}/${totalGenerations}; ${preview.parts.length}/${context.baseParts.length} patterns placed.`,
-      });
-      context.onPreview(preview);
-    },
+    rotationAngles: GRID_COLLISION_ROTATION_ANGLES,
+    sheetEdgeClearanceMM: SHEET_EDGE_CLEARANCE_MM,
+    onGenerationPreview,
   });
 }
 
@@ -227,16 +251,21 @@ workerScope.onmessage = async ({ data }) => {
       ).values()];
 
       if (newParts.length === 0) {
+        const rotationAngles = algorithm === GRID_COLLISION_NESTING_ALGORITHM
+          ? GRID_COLLISION_ROTATION_ANGLES
+          : LEATHER_FREE_ROTATION_ANGLES;
         const blockedParts = sheetParts
         .filter((part) => !getSafeLayoutVariants(
           part,
           configProps,
-          LEATHER_FREE_ROTATION_ANGLES
+          rotationAngles
         ).length)
           .map((part) => part.name || part.code || part.uid);
         const details = blockedParts.length > 0
           ? `These parts exceed the configured sheet size (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm): ${blockedParts.join(', ')}.`
-          : `No remaining parts fit inside the detected leather boundary (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm).`;
+          : algorithm === GRID_COLLISION_NESTING_ALGORITHM
+            ? `No remaining parts fit inside the configured rectangular sheet (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm).`
+            : `No remaining parts fit inside the detected leather boundary (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm).`;
         throw new RangeError(`Nesting cannot place all remaining parts. ${details}`);
       }
 

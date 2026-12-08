@@ -179,6 +179,7 @@ export class NestingCanvas {
       this.controls.target.x = alignment.centerX;
       this.camera.position.x += alignment.centerOffset;
       this.controls.update();
+      this.resize();
     }
     this.ruler.update({
       sheetWidthPX: widthPX,

@@ -9,6 +9,12 @@ async function createRouterHarness() {
   const workerMessages = [];
   const statuses = [];
   const imports = {
+    '../modules/grid-collision-genetic-engine': {
+      GRID_COLLISION_NESTING_ALGORITHM: 'runGridCollisionNesting',
+    },
+    '../modules/sheet-mask': {
+      SHEET_EDGE_CLEARANCE_MM: 7,
+    },
     '../modules/leather-free-rotation-nesting-engine': {
       LEATHER_EDGE_CLEARANCE_MM: 7,
       LEATHER_FREE_ROTATION_ANGLES: Array.from({ length: 72 }, (_, index) => index * 5),
@@ -34,16 +40,24 @@ async function createRouterHarness() {
   vm.runInContext(outputText, context, { filename: routerUrl.href });
 
   return {
-    async route({ mode = 'optimize', sheetMask = new Uint8Array(4).fill(1), config = {} } = {}) {
+    async route({
+      mode = 'optimize',
+      sheetMask = new Uint8Array(4).fill(1),
+      omitSheetMask = false,
+      config = {},
+    } = {}) {
       workerMessages.length = 0;
       statuses.length = 0;
       const configProps = {
         widthPX: 2,
         heightPX: 2,
+        sheetWidthMM: 100,
+        sheetHeightMM: 200,
+        paddingMM: 3,
         GA: { GENERATIONS: 12, POPULATION_SIZE: 40 },
         ...config,
-        sheetMask,
       };
+      if (!omitSheetMask) configProps.sheetMask = sheetMask;
       const algorithm = await module.exports.autoRouteNestingAlgorithm(
         [{ uid: 'part' }],
         configProps,
@@ -76,6 +90,15 @@ test('valid hide masks route to the leather free-rotation engine on one sheet', 
   assert.match(result.status, /7 mm edge clearance/);
 });
 
+test('routing selects normal rectangular nesting when no hide is uploaded', async () => {
+  const harness = await createRouterHarness();
+  const result = await harness.route({ omitSheetMask: true });
+
+  assert.equal(result.algorithm, 'runGridCollisionNesting');
+  assert.equal(result.message.configProps.sheetMask, undefined);
+  assert.match(result.status, /Rectangular sheet nesting: 100 × 200 mm; 7 mm edge clearance and 3 mm part spacing/);
+});
+
 test('quick preview keeps the leather engine and applies a bounded generation budget', async () => {
   const harness = await createRouterHarness();
   const result = await harness.route({ mode: 'estimate' });
@@ -86,16 +109,12 @@ test('quick preview keeps the leather engine and applies a bounded generation bu
   assert.equal(result.message.configProps.sheetMask.length, 4);
 });
 
-test('routing rejects a missing or incorrectly sized hide mask', async () => {
+test('routing rejects a mask with dimensions that do not match the sheet', async () => {
   const harness = await createRouterHarness();
 
   await assert.rejects(
-    harness.route({ sheetMask: null }),
-    /Upload and detect a leather hide/
-  );
-  await assert.rejects(
     harness.route({ sheetMask: new Uint8Array(3) }),
-    /Upload and detect a leather hide/
+    /does not match the configured sheet dimensions/
   );
 });
 

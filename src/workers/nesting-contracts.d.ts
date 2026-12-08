@@ -112,7 +112,7 @@ export interface NestingWorkerResult extends NestingEngineResult {
   nestingTimeMs: number;
 }
 
-export type NestingAlgorithm = 'runLeatherFreeRotationNesting';
+export type NestingAlgorithm = 'runLeatherFreeRotationNesting' | 'runGridCollisionNesting';
 
 export interface NestingEngineOptions {
   baseParts: NestingPart[];
@@ -132,6 +132,7 @@ export interface GridCollisionNestingOptions extends NestingEngineOptions {
   shufflePartGroupsEachGeneration?: boolean;
   interlockingPreference?: boolean;
   allowInterlocking?: boolean;
+  sheetEdgeClearanceMM?: number;
 }
 
 export interface SafeLayoutEntry {

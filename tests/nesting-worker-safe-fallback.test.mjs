@@ -7,6 +7,7 @@ import ts from 'typescript';
 async function createWorkerHarness({ partsPerSheet = Infinity } = {}) {
   const messages = [];
   const engineCalls = [];
+  const gridEngineCalls = [];
   const configProps = {
     CURRENT_SCALE: 1,
     paddingMM: 0,
@@ -40,6 +41,17 @@ async function createWorkerHarness({ partsPerSheet = Infinity } = {}) {
     },
   };
   const imports = {
+    '../modules/grid-collision-genetic-engine': {
+      GRID_COLLISION_NESTING_ALGORITHM: 'runGridCollisionNesting',
+      async runGridCollisionNesting(options) {
+        gridEngineCalls.push(options);
+        return { parts: options.baseParts, bestGen: 1 };
+      },
+    },
+    '../modules/grid-collision-genetic-helpers': {
+      GRID_COLLISION_ROTATION_ANGLES: [0, 90, 180, 270],
+    },
+    '../modules/sheet-mask': { SHEET_EDGE_CLEARANCE_MM: 7 },
     '../modules/leather-free-rotation-nesting-engine': leatherEngine,
     '../modules/json-rasterizer': {
       rasterizeJsonPiece: (part, rotation) => ({
@@ -107,6 +119,7 @@ async function createWorkerHarness({ partsPerSheet = Infinity } = {}) {
   return {
     configProps,
     engineCalls,
+    gridEngineCalls,
     messages,
     async run(algorithm, baseParts, singleSheetOnly = false) {
       messages.length = 0;
@@ -134,6 +147,24 @@ test('worker runs only the leather free-rotation engine with the detected hide m
   assert.equal(harness.engineCalls.length, 1);
   assert.equal(harness.engineCalls[0].configProps.sheetMask.length, 400);
   assert.equal(completion.algorithm, 'runLeatherFreeRotationNesting');
+  assert.equal(completion.result.parts.length, 1);
+});
+
+test('worker uses standard grid-collision nesting for a rectangular sheet', async () => {
+  const harness = await createWorkerHarness();
+  harness.configProps.sheetMask = undefined;
+  const messages = await harness.run(
+    'runGridCollisionNesting',
+    [{ uid: 'part', name: 'Part' }]
+  );
+  const completion = getCompletion(messages);
+
+  assert.equal(harness.engineCalls.length, 0);
+  assert.equal(harness.gridEngineCalls.length, 1);
+  assert.equal(harness.gridEngineCalls[0].configProps.sheetMask, undefined);
+  assert.deepEqual(harness.gridEngineCalls[0].rotationAngles, [0, 90, 180, 270]);
+  assert.equal(harness.gridEngineCalls[0].sheetEdgeClearanceMM, 7);
+  assert.equal(completion.algorithm, 'runGridCollisionNesting');
   assert.equal(completion.result.parts.length, 1);
 });
 
