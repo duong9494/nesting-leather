@@ -58,9 +58,7 @@ export interface WebGpuCommandEncoder extends NestingGpuCommandEncoder {
 
 export interface NestingGpuPipelines {
     computePipeline: WebGpuPipeline;
-    reductionPipeline: WebGpuPipeline;
-    saveCoarsePipeline: WebGpuPipeline;
-    saveRefinedPipeline: WebGpuPipeline;
+    reduceAndDrawPipeline: WebGpuPipeline;
     drawPipeline: WebGpuPipeline;
 }
 
@@ -112,7 +110,6 @@ export interface NestingGpuResources {
     atomicBestBuffer: WebGpuBuffer;
     placementOutputBuffer: WebGpuBuffer;
     workgroupBestBuffer: WebGpuBuffer;
-    geometryBuffer: WebGpuBuffer;
     drawUniformBuffer: WebGpuBuffer;
     bindGroup: unknown;
     drawBindGroup: unknown;

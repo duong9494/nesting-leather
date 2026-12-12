@@ -6,23 +6,17 @@ import type {
     WebGpuDevice,
 } from './webgpu-buffer-pool';
 
-export interface NestingGeometryProfile {
+export interface NestingPlacementProfile {
     gpuQueueSubmitCpuMs: number;
     firstPartOriginShortcutCount: number;
     candidatePositions: number;
     estimatedPartMaskWordChecks: number;
 }
 
-export interface NestingGeometryOptions {
-    geometryPartIndex?: number;
-    geometryPartCount?: number;
-    pixelsPerMM?: number;
-    clearanceMM?: number;
+export interface NestingPlacementOptions {
     sheetPaddingPX?: number;
-    positionSubpixelScale?: number;
-    interlockingPreference?: boolean;
-    allowInterlocking?: boolean;
-    profile?: NestingGeometryProfile | null;
+    partClearancePX?: number;
+    profile?: NestingPlacementProfile | null;
 }
 
 export function createPartBitRows(
@@ -62,26 +56,29 @@ export function nestOnePart(
     sheetH_px: number,
     outputIndex: number,
     outputBase = 0,
-    geometryOptions: NestingGeometryOptions = {}
+    nestingOptions: NestingPlacementOptions = {}
 ): boolean {
     if (!part?.grid || !device || device.destroyed) return false;
     const gpu = pool.getNestingGpuResources();
     const {
-        geometryPartIndex = 0,
-        geometryPartCount = 0,
-        pixelsPerMM = 1,
-        clearanceMM = 0,
         sheetPaddingPX = 0,
-        positionSubpixelScale = 1,
-        interlockingPreference = false,
-        allowInterlocking = interlockingPreference,
+        partClearancePX = 0,
         profile = null,
-    } = geometryOptions && typeof geometryOptions === 'object' ? geometryOptions : {};
+    } = nestingOptions && typeof nestingOptions === 'object' ? nestingOptions : {};
+    if (!Number.isSafeInteger(partClearancePX) || partClearancePX < 0) {
+        throw new RangeError('Part clearance must be a non-negative integer number of pixels.');
+    }
+    if (!Number.isSafeInteger(sheetPaddingPX) || sheetPaddingPX < 0) {
+        throw new RangeError('Sheet padding must be a non-negative integer number of pixels.');
+    }
     const isProfiling = profile !== null && typeof profile === 'object';
-    const positionScale = geometryPartCount > 0 ? Math.max(1, positionSubpixelScale) : 1;
-    const candidateW = (sheetW_px - part.w) * positionScale + 1;
-    const candidateH = (sheetH_px - part.h) * positionScale + 1;
+    const candidateW = sheetW_px - part.w + 1;
+    const candidateH = sheetH_px - part.h + 1;
     if (candidateW <= 0 || candidateH <= 0) return false;
+    if (
+        sheetPaddingPX * 2 + part.w > sheetW_px ||
+        sheetPaddingPX * 2 + part.h > sheetH_px
+    ) return false;
 
     const partBitRows = part.partBitRows || createPartBitRows(part);
     const activePartWordCoordinates = part.activePartWordCoordinates || collectActivePartWordCoordinates(partBitRows, Math.ceil(part.w / 32), part.h);
@@ -100,24 +97,22 @@ export function nestOnePart(
         part.w,
         activePartWordCoordinates.length,
     ]);
-    uniformFloats[8] = pixelsPerMM;
-    uniformFloats[9] = clearanceMM;
-    uniformWords[10] = geometryPartIndex;
+    uniformFloats[8] = 0;
+    uniformFloats[9] = 0;
+    uniformWords[10] = 0;
     uniformWords[11] = sheetPaddingPX;
-    uniformWords[12] = geometryPartCount;
-    uniformWords[13] = positionSubpixelScale;
+    uniformWords[12] = 0;
+    uniformWords[13] = partClearancePX;
     uniformWords[14] = 0;
-    uniformWords[15] = positionScale;
+    uniformWords[15] = 1;
     if (pool.globalSheetMaskActive && !pool.globalSheetMaskWords) {
         throw new Error('The active WebGPU sheet mask is missing.');
     }
-    uniformWords[16] = (interlockingPreference ? 1 : 0) |
-        (allowInterlocking ? 2 : 0) |
-        (pool.globalSheetMaskActive ? 4 : 0) |
+    uniformWords[16] = (pool.globalSheetMaskActive ? 4 : 0) |
         (pool.globalSheetMaskWordOffset << 3);
-    uniformWords[17] = 64;
-    uniformWords[18] = pool.globalBroadphaseColumns;
-    uniformWords[19] = pool.globalBroadphaseWordsPerCell;
+    uniformWords[17] = 0;
+    uniformWords[18] = 0;
+    uniformWords[19] = 0;
     device.queue.writeBuffer(gpu.uniformBuffer, 0, uniformData);
     device.queue.writeBuffer(gpu.partBuffer, 0, part.grid);
     device.queue.writeBuffer(gpu.partBitRowsBuffer, 0, partBitRows);
@@ -133,13 +128,13 @@ export function nestOnePart(
     };
 
     if (outputIndex === outputBase && !pool.globalSheetMaskActive) {
-        const firstX = geometryPartCount > 0 ? sheetPaddingPX : 0;
-        const firstY = geometryPartCount > 0 ? sheetPaddingPX : 0;
+        const firstX = sheetPaddingPX;
+        const firstY = sheetPaddingPX;
         if (
             firstX >= candidateW ||
             firstY >= candidateH ||
-            firstX + part.w * positionScale > sheetW_px * positionScale - sheetPaddingPX ||
-            firstY + part.h * positionScale > sheetH_px * positionScale - sheetPaddingPX
+            firstX + part.w > sheetW_px - sheetPaddingPX ||
+            firstY + part.h > sheetH_px - sheetPaddingPX
         ) {
             return false;
         }
@@ -156,82 +151,29 @@ export function nestOnePart(
         return true;
     }
 
-    const dispatchSearchAndReduction = (
-        searchW: number,
-        searchH: number,
-        encoder: NestingGpuCommandEncoder
-    ): void => {
-        if (isProfiling) {
-            const candidatePositions = searchW * searchH;
-            profile.candidatePositions += candidatePositions;
-            profile.estimatedPartMaskWordChecks +=
-                candidatePositions * activePartWordCoordinates.length;
-        }
-        const searchPass = encoder.beginComputePass();
-        searchPass.setPipeline(pipelines.computePipeline);
-        searchPass.setBindGroup(0, gpu.bindGroup);
-        searchPass.dispatchWorkgroups(Math.max(1, Math.ceil(searchW / 16)), Math.max(1, Math.ceil(searchH / 16)), 1);
-        searchPass.end();
-
-        const reductionPass = encoder.beginComputePass();
-        reductionPass.setPipeline(pipelines.reductionPipeline);
-        reductionPass.setBindGroup(0, gpu.bindGroup);
-        reductionPass.dispatchWorkgroups(1, 1, 1);
-        reductionPass.end();
-    };
-
-    if (geometryPartCount > 0) {
-        const coarsePadding = Math.floor(sheetPaddingPX / positionScale);
-        uniformWords[11] = coarsePadding;
-        uniformWords[13] = 1;
-        uniformWords[14] = 0;
-        device.queue.writeBuffer(gpu.uniformBuffer, 0, uniformData);
-        device.queue.writeBuffer(gpu.drawUniformBuffer, 0, uniformData);
-        device.queue.writeBuffer(gpu.atomicBestBuffer, 0, new Uint32Array([0, 0xffffffff]));
-
-        const coarseEncoder = device.createCommandEncoder();
-        dispatchSearchAndReduction(sheetW_px - part.w + 1, sheetH_px - part.h + 1, coarseEncoder);
-        const saveCoarsePass = coarseEncoder.beginComputePass();
-        saveCoarsePass.setPipeline(pipelines.saveCoarsePipeline);
-        saveCoarsePass.setBindGroup(0, gpu.bindGroup);
-        saveCoarsePass.dispatchWorkgroups(1, 1, 1);
-        saveCoarsePass.end();
-        submit(coarseEncoder);
-
-        uniformWords[11] = sheetPaddingPX;
-        uniformWords[13] = positionSubpixelScale;
-        uniformWords[14] = 1;
-        device.queue.writeBuffer(gpu.uniformBuffer, 0, uniformData);
-        device.queue.writeBuffer(gpu.drawUniformBuffer, 0, uniformData);
-        device.queue.writeBuffer(gpu.atomicBestBuffer, 0, new Uint32Array([0, 0xffffffff]));
-
-        const refinementSize = 2 * positionSubpixelScale + 1;
-        const refineEncoder = device.createCommandEncoder();
-        dispatchSearchAndReduction(refinementSize, refinementSize, refineEncoder);
-        const saveRefinedPass = refineEncoder.beginComputePass();
-        saveRefinedPass.setPipeline(pipelines.saveRefinedPipeline);
-        saveRefinedPass.setBindGroup(0, gpu.bindGroup);
-        saveRefinedPass.dispatchWorkgroups(1, 1, 1);
-        saveRefinedPass.end();
-
-        const drawPass = refineEncoder.beginComputePass();
-        drawPass.setPipeline(pipelines.drawPipeline);
-        drawPass.setBindGroup(0, gpu.drawBindGroup);
-        drawPass.dispatchWorkgroups(Math.max(1, Math.ceil(part.w / 16)), Math.max(1, Math.ceil(part.h / 16)), 1);
-        drawPass.end();
-        submit(refineEncoder);
-    } else {
-        device.queue.writeBuffer(gpu.atomicBestBuffer, 0, new Uint32Array([0, 0xffffffff]));
-        const encoder = device.createCommandEncoder();
-        dispatchSearchAndReduction(candidateW, candidateH, encoder);
-
-        const drawPass = encoder.beginComputePass();
-        drawPass.setPipeline(pipelines.drawPipeline);
-        drawPass.setBindGroup(0, gpu.drawBindGroup);
-        drawPass.dispatchWorkgroups(Math.max(1, Math.ceil(part.w / 16)), Math.max(1, Math.ceil(part.h / 16)), 1);
-        drawPass.end();
-
-        submit(encoder);
+    if (isProfiling) {
+        const candidatePositions = candidateW * candidateH;
+        profile.candidatePositions += candidatePositions;
+        profile.estimatedPartMaskWordChecks +=
+            candidatePositions * activePartWordCoordinates.length;
     }
+    device.queue.writeBuffer(gpu.atomicBestBuffer, 0, new Uint32Array([0, 0xffffffff]));
+    const encoder = device.createCommandEncoder();
+    const searchPass = encoder.beginComputePass();
+    searchPass.setPipeline(pipelines.computePipeline);
+    searchPass.setBindGroup(0, gpu.bindGroup);
+    searchPass.dispatchWorkgroups(
+        Math.max(1, Math.ceil(candidateW / 16)),
+        Math.max(1, Math.ceil(candidateH / 16)),
+        1
+    );
+    searchPass.end();
+
+    const reduceAndDrawPass = encoder.beginComputePass();
+    reduceAndDrawPass.setPipeline(pipelines.reduceAndDrawPipeline);
+    reduceAndDrawPass.setBindGroup(0, gpu.bindGroup);
+    reduceAndDrawPass.dispatchWorkgroups(1, 1, 1);
+    reduceAndDrawPass.end();
+    submit(encoder);
     return true;
 }

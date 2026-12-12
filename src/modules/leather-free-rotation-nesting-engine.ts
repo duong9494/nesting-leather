@@ -46,7 +46,7 @@ export async function runLeatherFreeRotationNesting(
   );
   if (!insetMask.some((pixel) => pixel !== 0)) {
     throw new RangeError(
-      `The detected leather area is too small to preserve a ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance.`
+      `The supplied leather area is too small to preserve a ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance.`
     );
   }
 

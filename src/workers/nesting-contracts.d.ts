@@ -130,8 +130,7 @@ export interface GridCollisionNestingOptions extends NestingEngineOptions {
   groupByPartName?: boolean;
   preservePartOrder?: boolean;
   shufflePartGroupsEachGeneration?: boolean;
-  interlockingPreference?: boolean;
-  allowInterlocking?: boolean;
+  partSpacingMM?: number;
   sheetEdgeClearanceMM?: number;
 }
 

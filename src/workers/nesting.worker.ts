@@ -145,7 +145,7 @@ function runNestingAlgorithm(context: {
   workerScope.postMessage({
     type: 'status_update',
     message: isLeatherNesting
-      ? `Leather GPU free-rotation engine: optimizing the detected hide with ${LEATHER_FREE_ROTATION_ANGLES.length} rotations at ${LEATHER_ROTATION_STEP_DEGREES}° steps and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`
+      ? `Leather GPU free-rotation engine: optimizing the mobile-provided hide boundary with ${LEATHER_FREE_ROTATION_ANGLES.length} rotations at ${LEATHER_ROTATION_STEP_DEGREES}° steps and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`
       : `Rectangular sheet GPU nesting: ${context.configProps.sheetWidthMM} × ${context.configProps.sheetHeightMM} mm, with ${SHEET_EDGE_CLEARANCE_MM} mm edge clearance.`,
   });
   const onGenerationPreview = (preview: NestingGenerationPreview): void => {
@@ -174,6 +174,7 @@ function runNestingAlgorithm(context: {
     configProps: context.configProps,
     signal: context.signal,
     rotationAngles: GRID_COLLISION_ROTATION_ANGLES,
+    partSpacingMM: context.configProps.paddingMM,
     sheetEdgeClearanceMM: SHEET_EDGE_CLEARANCE_MM,
     onGenerationPreview,
   });
@@ -265,7 +266,7 @@ workerScope.onmessage = async ({ data }) => {
           ? `These parts exceed the configured sheet size (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm): ${blockedParts.join(', ')}.`
           : algorithm === GRID_COLLISION_NESTING_ALGORITHM
             ? `No remaining parts fit inside the configured rectangular sheet (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm).`
-            : `No remaining parts fit inside the detected leather boundary (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm).`;
+            : `No remaining parts fit inside the supplied leather boundary (${configProps.sheetWidthMM} × ${configProps.sheetHeightMM} mm).`;
         throw new RangeError(`Nesting cannot place all remaining parts. ${details}`);
       }
 

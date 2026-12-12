@@ -121,7 +121,7 @@ test('safe packing returns the existing cancellation result when aborted', () =>
   });
 });
 
-test('safe packing keeps every occupied part pixel inside the detected hide mask', () => {
+test('safe packing keeps every occupied part pixel inside the supplied hide mask', () => {
     const layout = createLayout();
     const mask = new Uint8Array([
       0, 1, 1, 0,

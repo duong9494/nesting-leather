@@ -10,7 +10,3 @@ export function createNestingWorker(): Worker {
 export function createDxfExportWorker(): Worker {
   return new Worker(new URL('./dxf-export.worker.ts', import.meta.url), { type: 'module' });
 }
-
-export function createLeatherMaskWorker(): Worker {
-  return new Worker(new URL('./sheet-mask.worker.ts', import.meta.url), { type: 'module' });
-}

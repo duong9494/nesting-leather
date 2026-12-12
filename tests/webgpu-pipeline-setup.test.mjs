@@ -20,7 +20,7 @@ const pipelineModule = new vm.SourceTextModule(outputText, {
 await pipelineModule.link((specifier) => {
   assert.equal(specifier, './nesting-shader.wgsl');
   return new vm.SyntheticModule(['default'], function initializeShader() {
-    this.setExport('default', 'shader source');
+    this.setExport('default', 'Nesting shader source');
   }, { context });
 });
 await pipelineModule.evaluate();
@@ -33,8 +33,9 @@ function createDevice(compilationMessages = []) {
     createdEntries,
     createdPipelines,
     createShaderModule(descriptor) {
-      assert.equal(descriptor.code, 'shader source');
+      assert.equal(descriptor.code, `${descriptor.label} source`);
       return {
+        label: descriptor.label,
         async getCompilationInfo() {
           return { messages: compilationMessages };
         },
@@ -49,8 +50,11 @@ function createDevice(compilationMessages = []) {
       return { type: 'pipeline-layout' };
     },
     async createComputePipelineAsync(descriptor) {
-      createdPipelines.push(descriptor.compute.entryPoint);
-      return { entryPoint: descriptor.compute.entryPoint };
+      createdPipelines.push([descriptor.compute.module.label, descriptor.compute.entryPoint]);
+      return {
+        moduleLabel: descriptor.compute.module.label,
+        entryPoint: descriptor.compute.entryPoint,
+      };
     },
   };
   return device;
@@ -62,21 +66,20 @@ test('creates the compute pipelines with the expected bindings and entry points'
 
   assert.deepEqual(
     Array.from(device.createdEntries[0], ({ binding }) => binding),
-    [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    [0, 1, 2, 4, 5, 6, 7, 8]
   );
   assert.deepEqual(
     Array.from(device.createdEntries[0], ({ buffer }) => buffer.type),
-    ['uniform', 'storage', 'read-only-storage', 'read-only-storage', 'storage',
-      'read-only-storage', 'storage', 'read-only-storage', 'storage']
+    ['uniform', 'storage', 'read-only-storage', 'storage', 'read-only-storage',
+      'storage', 'read-only-storage', 'storage']
   );
   assert.deepEqual(device.createdPipelines, [
-    'main',
-    'reduction_main',
-    'save_coarse_placement',
-    'save_refined_placement',
-    'draw_part_main',
+    ['Nesting shader', 'main'],
+    ['Nesting shader', 'reduce_and_draw_main'],
+    ['Nesting shader', 'draw_part_main'],
   ]);
   assert.equal(pipelines.computePipeline.entryPoint, 'main');
+  assert.equal(pipelines.reduceAndDrawPipeline.entryPoint, 'reduce_and_draw_main');
   assert.equal(pipelines.drawPipeline.entryPoint, 'draw_part_main');
 });
 

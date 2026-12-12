@@ -136,7 +136,7 @@ function getCompletion(messages) {
   return messages.find((message) => message.type === 'complete');
 }
 
-test('worker runs only the leather free-rotation engine with the detected hide mask', async () => {
+test('worker runs only the leather free-rotation engine with the mobile-provided hide mask', async () => {
   const harness = await createWorkerHarness();
   const messages = await harness.run(
     'runLeatherFreeRotationNesting',

@@ -20,13 +20,13 @@ export async function createNestingGpuPipelines(
     }
 
     const bindGroupLayout = device.createBindGroupLayout({
-        entries: Array.from({ length: 9 }, (_, index) => ({
-            binding: index,
+        entries: [0, 1, 2, 4, 5, 6, 7, 8].map((binding) => ({
+            binding,
             visibility: GPUShaderStage.COMPUTE,
             buffer: {
-                type: index === 0
+                type: binding === 0
                     ? 'uniform'
-                    : index === 2 || index === 3 || index === 5 || index === 7
+                    : binding === 2 || binding === 5 || binding === 7
                         ? 'read-only-storage'
                         : 'storage',
             },
@@ -39,16 +39,12 @@ export async function createNestingGpuPipelines(
     });
 
     const computePipeline = await createPipeline('main');
-    const reductionPipeline = await createPipeline('reduction_main');
-    const saveCoarsePipeline = await createPipeline('save_coarse_placement');
-    const saveRefinedPipeline = await createPipeline('save_refined_placement');
+    const reduceAndDrawPipeline = await createPipeline('reduce_and_draw_main');
     const drawPipeline = await createPipeline('draw_part_main');
 
     return {
         computePipeline,
-        reductionPipeline,
-        saveCoarsePipeline,
-        saveRefinedPipeline,
+        reduceAndDrawPipeline,
         drawPipeline,
     };
 }

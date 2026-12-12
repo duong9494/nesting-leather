@@ -34,12 +34,12 @@ export interface NumberSanitizerOptions {
 
 export const DEFAULT_WIDTH_MM = 1470;
 export const DEFAULT_HEIGHT_MM = 6000;
-export const DEFAULT_MAX_PIXEL_LIMIT = 256;
+export const DEFAULT_MAX_PIXEL_LIMIT = 512;
 export const DEFAULT_PADDING_MM = 3;
 export const NESTING_SHEET_GAP_MM = 100;
 
 export const DEFAULT_GA_CONFIG: GeneticAlgorithmConfig = {
-  POPULATION_SIZE: 64,
+  POPULATION_SIZE: 5,
   GENERATIONS: 16,
   MUTATION_RATE: 0.35,
   ELITISM_COUNT: 16,

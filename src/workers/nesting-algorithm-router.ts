@@ -29,7 +29,7 @@ export async function autoRouteNestingAlgorithm(
 
   const expectedMaskSize = config.widthPX * config.heightPX;
   if (config.sheetMask && config.sheetMask.length !== expectedMaskSize) {
-    throw new RangeError('The detected leather mask does not match the configured sheet dimensions.');
+    throw new RangeError('The supplied leather mask does not match the configured sheet dimensions.');
   }
   const hasLeatherMask = Boolean(config.sheetMask);
   const runConfig = mode === 'estimate'

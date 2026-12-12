@@ -31,10 +31,6 @@ function compileSheetMask() {
     '../src/modules/sheet-mask.ts',
     createContext,
     {
-      './sheet-mask-color': compileCommonJs(
-        '../src/modules/sheet-mask-color.ts',
-        createContext
-      ),
       './sheet-mask-geometry': compileCommonJs(
         '../src/modules/sheet-mask-geometry.ts',
         createContext

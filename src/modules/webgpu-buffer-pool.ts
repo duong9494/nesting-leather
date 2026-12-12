@@ -1,5 +1,4 @@
 import { createNestingGpuPipelines } from './webgpu-pipeline-setup';
-import { createGeometryUploadData } from './webgpu-geometry-data';
 import { createWebGpuSheetMaskWords } from './webgpu-sheet-mask';
 
 import type { RasterizedPart } from '../workers/nesting-contracts';
@@ -40,14 +39,11 @@ declare const GPUBufferUsage: {
     COPY_SRC: number;
     MAP_READ: number;
 };
-declare const GPUShaderStage: { COMPUTE: number };
 declare const GPUMapMode: { READ: number };
 
 export let cachedDevice: WebGpuDevice | null = null;
 export let computePipeline: WebGpuPipeline | null = null;
-export let reductionPipeline: WebGpuPipeline | null = null;
-export let saveCoarsePipeline: WebGpuPipeline | null = null;
-export let saveRefinedPipeline: WebGpuPipeline | null = null;
+export let reduceAndDrawPipeline: WebGpuPipeline | null = null;
 export let drawPipeline: WebGpuPipeline | null = null;
 
 export let sheetBufferGPU: WebGpuBuffer | null = null;
@@ -59,16 +55,12 @@ export let globalAtomicBestBuffer: WebGpuBuffer | null = null;
 export let globalReadBuffer: WebGpuBuffer | null = null;
 export let globalPlacementOutputBuffer: WebGpuBuffer | null = null;
 export let globalWorkgroupBestBuffer: WebGpuBuffer | null = null;
-export let globalGeometryBuffer: WebGpuBuffer | null = null;
 export let globalBindGroup: unknown = null;
 export let globalDrawUniformBuffer: WebGpuBuffer | null = null;
 export let globalDrawBindGroup: unknown = null;
 export let globalPartBufferCapacity = 0;
 export let globalPlacementCapacity = 0;
 export let globalSheetWordStride = 0;
-export let globalGeometryBufferCapacity = 0;
-export let globalBroadphaseWordsPerCell = 0;
-export let globalBroadphaseColumns = 0;
 export let globalSheetMaskActive = false;
 export let globalSheetMaskWords: Uint32Array | null = null;
 export let globalSheetMaskWordOffset = 0;
@@ -93,15 +85,11 @@ export function getNestingGpuResources(): NestingGpuResources {
         atomicBestBuffer: requiredBuffer(globalAtomicBestBuffer, 'atomic best buffer'),
         placementOutputBuffer: requiredBuffer(globalPlacementOutputBuffer, 'placement output buffer'),
         workgroupBestBuffer: requiredBuffer(globalWorkgroupBestBuffer, 'workgroup best buffer'),
-        geometryBuffer: requiredBuffer(globalGeometryBuffer, 'geometry buffer'),
         drawUniformBuffer: requiredBuffer(globalDrawUniformBuffer, 'draw uniform buffer'),
         bindGroup: requiredBindGroup(globalBindGroup, 'bind group'),
         drawBindGroup: requiredBindGroup(globalDrawBindGroup, 'draw bind group'),
     };
 }
-
-const BROADPHASE_CELL_SIZE_PX = 64;
-const MAX_BROADPHASE_BUFFER_SIZE = 16 * 1024 * 1024;
 
 function alignUp(value: number, multiple: number): number {
     return Math.ceil(value / multiple) * multiple;
@@ -124,7 +112,6 @@ function rebuildBindGroups(
             { binding: 0, resource: { buffer: globalUniformBuffer } },
             { binding: 1, resource: { buffer: sheetBufferGPU } },
             { binding: 2, resource: { buffer: globalPartBufferGPU } },
-            { binding: 3, resource: { buffer: globalGeometryBuffer } },
             { binding: 4, resource: { buffer: globalAtomicBestBuffer } },
             { binding: 5, resource: { buffer: globalPartBitRowsBufferGPU } },
             { binding: 6, resource: { buffer: globalPlacementOutputBuffer } },
@@ -139,7 +126,6 @@ function rebuildBindGroups(
             { binding: 0, resource: { buffer: globalDrawUniformBuffer } },
             { binding: 1, resource: { buffer: sheetBufferGPU } },
             { binding: 2, resource: { buffer: globalPartBufferGPU } },
-            { binding: 3, resource: { buffer: globalGeometryBuffer } },
             { binding: 4, resource: { buffer: globalAtomicBestBuffer } },
             { binding: 5, resource: { buffer: globalPartBitRowsBufferGPU } },
             { binding: 6, resource: { buffer: globalPlacementOutputBuffer } },
@@ -153,9 +139,9 @@ export async function initWebGPU(
     sheetW_px: number,
     sheetH_px: number
 ): Promise<{ device: WebGpuDevice; pipelines: NestingGpuPipelines }> {
-    if (cachedDevice && computePipeline && reductionPipeline && saveCoarsePipeline && saveRefinedPipeline && drawPipeline) {
+    if (cachedDevice && computePipeline && reduceAndDrawPipeline && drawPipeline) {
         reinitSheetBuffer(sheetW_px, sheetH_px);
-        return { device: cachedDevice, pipelines: { computePipeline, reductionPipeline, saveCoarsePipeline, saveRefinedPipeline, drawPipeline } };
+        return { device: cachedDevice, pipelines: { computePipeline, reduceAndDrawPipeline, drawPipeline } };
     }
 
     const gpu = (navigator as { gpu?: WebGpu }).gpu;
@@ -167,9 +153,7 @@ export async function initWebGPU(
 
     const pipelines = await createNestingGpuPipelines(device);
     computePipeline = pipelines.computePipeline;
-    reductionPipeline = pipelines.reductionPipeline;
-    saveCoarsePipeline = pipelines.saveCoarsePipeline;
-    saveRefinedPipeline = pipelines.saveRefinedPipeline;
+    reduceAndDrawPipeline = pipelines.reduceAndDrawPipeline;
     drawPipeline = pipelines.drawPipeline;
 
     reinitSheetBuffer(sheetW_px, sheetH_px);
@@ -183,7 +167,7 @@ export function reinitSheetBuffer(sheetW_px: number, sheetH_px: number): void {
     globalSheetWordStride = Math.ceil(sheetW_px / 32);
     const sheetSize = globalSheetWordStride * sheetH_px * 4;
     
-    const buffers = [sheetBufferGPU, globalUniformBuffer, globalPartBufferGPU, globalPartBitRowsBufferGPU, globalActivePartWordsBufferGPU, globalGeometryBuffer, globalAtomicBestBuffer, globalReadBuffer, globalPlacementOutputBuffer, globalWorkgroupBestBuffer, globalDrawUniformBuffer];
+    const buffers = [sheetBufferGPU, globalUniformBuffer, globalPartBufferGPU, globalPartBitRowsBufferGPU, globalActivePartWordsBufferGPU, globalAtomicBestBuffer, globalReadBuffer, globalPlacementOutputBuffer, globalWorkgroupBestBuffer, globalDrawUniformBuffer];
     buffers.forEach((buffer) => buffer?.destroy());
 
     sheetBufferGPU = cachedDevice.createBuffer({ size: sheetSize, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -193,19 +177,12 @@ export function reinitSheetBuffer(sheetW_px: number, sheetH_px: number): void {
     globalPartBitRowsBufferGPU = cachedDevice.createBuffer({ size: globalPartBufferCapacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     globalActivePartWordsBufferGPU = cachedDevice.createBuffer({ size: globalPartBufferCapacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     globalActivePartWordsCapacity = globalPartBufferCapacity;
-    globalGeometryBufferCapacity = 4096;
-    globalGeometryBuffer = cachedDevice.createBuffer({ size: globalGeometryBufferCapacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    globalBroadphaseWordsPerCell = 0;
-    globalBroadphaseColumns = Math.ceil(sheetW_px / BROADPHASE_CELL_SIZE_PX);
     globalAtomicBestBuffer = cachedDevice.createBuffer({ size: 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     globalReadBuffer = cachedDevice.createBuffer({ size: 12, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     globalPlacementOutputBuffer = cachedDevice.createBuffer({ size: 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     
     const sheetWorkgroupCount = Math.ceil(sheetW_px / 16) * Math.ceil(sheetH_px / 16);
-    const refinementSearchWidth = 2 * 16 + 1;
-    const refinementWorkgroupCount = Math.ceil(refinementSearchWidth / 16) ** 2;
-    const maxWorkgroupCount = Math.max(sheetWorkgroupCount, refinementWorkgroupCount);
-    globalWorkgroupBestBaseSize = Math.max(1, maxWorkgroupCount) * 8;
+    globalWorkgroupBestBaseSize = Math.max(1, sheetWorkgroupCount) * 8;
     globalWorkgroupBestBuffer = cachedDevice.createBuffer({ size: globalWorkgroupBestBaseSize, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     globalPlacementCapacity = 1;
     globalDrawUniformBuffer = cachedDevice.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -238,7 +215,6 @@ export function beginSheetOnGPU(
     device: WebGpuDevice,
     placementCount = 1,
     outputOffset = 0,
-    geometryPartCount = 0,
     sheetMask?: Uint8Array,
     sheetMaskWidth?: number,
     sheetMaskHeight?: number
@@ -283,45 +259,9 @@ export function beginSheetOnGPU(
     if (!globalWorkgroupBestBuffer || !globalPlacementOutputBuffer || !computePipeline || !drawPipeline) {
         throw new Error('WebGPU sheet buffers are not initialized.');
     }
-    globalBroadphaseWordsPerCell = 0;
-    globalBroadphaseColumns = Math.ceil(
-        (globalSheetWordStride * 32) / BROADPHASE_CELL_SIZE_PX
-    );
-    if (geometryPartCount >= 16) {
-        const rows = Math.ceil(
-            (sheetBufferGPU.size / (globalSheetWordStride * 4)) / BROADPHASE_CELL_SIZE_PX
-        );
-        const cellCount = globalBroadphaseColumns * rows + 1;
-        const wordsPerCell = Math.ceil(geometryPartCount / 32);
-        const requiredBytes = cellCount * wordsPerCell * 4;
-        const maximumBufferSize = Math.min(
-            MAX_BROADPHASE_BUFFER_SIZE,
-            device.limits?.maxStorageBufferBindingSize || MAX_BROADPHASE_BUFFER_SIZE
-        );
-        const totalRequiredSize = globalWorkgroupBestBaseSize + requiredBytes;
-        if (totalRequiredSize <= maximumBufferSize) {
-            if (totalRequiredSize > globalWorkgroupBestBuffer.size) {
-                globalWorkgroupBestBuffer.destroy();
-                globalWorkgroupBestBuffer = device.createBuffer({
-                    size: totalRequiredSize,
-                    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-                });
-                rebuildBindGroups(device, computePipeline.getBindGroupLayout(0), drawPipeline.getBindGroupLayout(0));
-            }
-            globalBroadphaseWordsPerCell = wordsPerCell;
-        }
-    }
     device.queue.writeBuffer(globalPlacementOutputBuffer, outputOffset * 12, new Uint32Array(Math.max(1, placementCount) * 3));
     const commandEncoder = device.createCommandEncoder();
     commandEncoder.clearBuffer(sheetBufferGPU);
-    if (globalBroadphaseWordsPerCell > 0) {
-        const rows = Math.ceil(
-            (sheetBufferGPU.size / (globalSheetWordStride * 4)) / BROADPHASE_CELL_SIZE_PX
-        );
-        const broadphaseSize = (globalBroadphaseColumns * rows + 1) *
-            globalBroadphaseWordsPerCell * 4;
-        commandEncoder.clearBuffer(globalWorkgroupBestBuffer!, globalWorkgroupBestBaseSize, broadphaseSize);
-    }
     device.queue.submit([commandEncoder.finish()]);
     globalSheetMaskWords = packedSheetMask;
     globalSheetMaskActive = packedSheetMask !== null;
@@ -412,26 +352,4 @@ export async function preparePartBuffers(
         });
     }
     rebuildBindGroups(device, pipelines.computePipeline.getBindGroupLayout(0), pipelines.drawPipeline.getBindGroupLayout(0));
-}
-
-export async function uploadGeometryData(
-    device: WebGpuDevice,
-    pipelines: NestingGpuPipelines,
-    parts: Array<RasterizedPart | null | undefined>
-): Promise<void> {
-    const data = createGeometryUploadData(parts);
-    if (data.byteLength > globalGeometryBufferCapacity * 4) {
-        await device.queue.onSubmittedWorkDone();
-        globalGeometryBuffer?.destroy();
-        globalGeometryBufferCapacity = 2 ** Math.ceil(Math.log2(data.length));
-        const geometryBuffer = device.createBuffer({
-            size: globalGeometryBufferCapacity * 4,
-            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-        });
-        globalGeometryBuffer = geometryBuffer;
-        rebuildBindGroups(device, pipelines.computePipeline.getBindGroupLayout(0), pipelines.drawPipeline.getBindGroupLayout(0));
-    }
-
-    if (!globalGeometryBuffer) throw new Error('WebGPU geometry buffer is not initialized.');
-    device.queue.writeBuffer(globalGeometryBuffer, 0, data);
 }

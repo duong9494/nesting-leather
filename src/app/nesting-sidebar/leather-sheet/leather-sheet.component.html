@@ -1,77 +1,29 @@
 <section class="section-card leather-sheet-card">
-  <cad-section-title>Leather Hide Image</cad-section-title>
+  <cad-section-title>Leather Hide Boundary</cad-section-title>
   <div class="section-body leather-sheet-body">
-    <label class="upload-button">
-      <span>Upload leather photo</span>
-      <input type="file" accept="image/*" [disabled]="!configFormService.ready()"
-        (change)="onFileSelected($event)">
-    </label>
-
-    <div class="field-grid leather-size-grid">
-      <label>
-        <span>Real width (m)</span>
-        <input type="number" min="0.1" max="100" step="0.01"
-          [value]="widthM" [disabled]="!configFormService.ready()"
-          (change)="onWidthChange($event)">
-      </label>
-      <label>
-        <span>Real length (m)</span>
-        <input type="number" min="0.1" max="100" step="0.01"
-          [value]="lengthM" [disabled]="!configFormService.ready()"
-          (change)="onLengthChange($event)">
-      </label>
-    </div>
-
-    @if (boundingBoxRatio !== null) {
-      <div class="leather-ratio-suggestion">
-        <p>Detected bounding-box ratio (width:length): {{ boundingBoxRatio.toFixed(2) }}:1</p>
-        @if (suggestedLengthM; as suggestedLength) {
-          <p>At the entered width, the photo ratio suggests a length of {{ suggestedLength.toFixed(2) }} m.</p>
-          <button class="clear-leather-button" type="button"
-            [disabled]="!configFormService.ready() || !canApplyRatioSuggestion"
-            (click)="applyRatioSuggestion()">
-            Use suggested length
-          </button>
-        }
-        <p>Suggestion follows the photo proportions; adjust either dimension to match measurements.</p>
-      </div>
+    @if (configState.config().sheetMask) {
+      <p class="leather-status" role="status">
+        Mobile leather boundary is active. Nesting is constrained to the supplied mask.
+      </p>
+    } @else if (configState.config().sheetMaskSource) {
+      <p class="leather-status" role="status">
+        Mobile boundary data is available but has not been rasterized for nesting.
+      </p>
+    } @else {
+      <p class="leather-help">
+        Waiting for the leather boundary mask from mobile. Photo capture and contour detection
+        are handled outside this web application.
+      </p>
     }
-
-    @if (originalPreview) {
-      <div class="leather-previews">
-        <figure>
-          <img [src]="originalPreview" alt="Uploaded leather hide">
-          <figcaption>Photo</figcaption>
-        </figure>
-        @if (maskPreview) {
-          <figure>
-            <img [src]="maskPreview" alt="Detected leather boundary mask">
-            <figcaption>Detected area</figcaption>
-          </figure>
-        }
-      </div>
-    }
-
     @if (status) {
       <p class="leather-status" role="status">{{ status }}</p>
     }
-    @if (maskPreview && !maskApplied) {
-      <button class="clear-leather-button apply-leather-button" type="button"
-        [disabled]="!configFormService.ready()" (click)="applyDetectedMask()">
-        Apply detected leather boundary
-      </button>
-    }
-    @if (originalPreview || configState.config().sheetMask) {
-      <button class="clear-leather-button" type="button" [disabled]="!configFormService.ready()"
+    @if (hasBoundary) {
+      <button class="clear-leather-button" type="button"
+        [disabled]="!configFormService.ready()"
         (click)="clearLeather()">
-        Remove leather image and use rectangular sheet
+        Remove mobile boundary and use rectangular sheet
       </button>
     }
-    <p class="leather-help">
-      Use a top-down photo with the entire hide visible on a contrasting, plain background.
-      The largest detected region is selected automatically. Mark damaged areas with a
-      continuous closed red (#ED1C24) outline. The outlined area is excluded from
-      nesting; avoid using this color elsewhere on healthy hide.
-    </p>
   </div>
 </section>

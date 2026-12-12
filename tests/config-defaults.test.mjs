@@ -47,7 +47,12 @@ test('sanitizePositiveDimension enforces a minimum of one millimeter', async () 
 });
 
 test('buildDynamicConfig uses defaults and respects maximum pixel dimensions', async () => {
-  const { buildDynamicConfig, DEFAULT_WIDTH_MM, DEFAULT_HEIGHT_MM } = await loadConfigDefaults();
+  const {
+    buildDynamicConfig,
+    DEFAULT_GA_CONFIG,
+    DEFAULT_WIDTH_MM,
+    DEFAULT_HEIGHT_MM,
+  } = await loadConfigDefaults();
   const config = buildDynamicConfig();
 
   assert.equal(config.sheetWidthMM, DEFAULT_WIDTH_MM);
@@ -56,17 +61,18 @@ test('buildDynamicConfig uses defaults and respects maximum pixel dimensions', a
   assert(config.widthPX > 0);
   assert(config.heightPX > 0);
   assert(config.paddingPX >= 1);
+  assert.equal(DEFAULT_GA_CONFIG.POPULATION_SIZE, 5);
 });
 
 test('buildDynamicConfig preserves aspect ratio within ceil-pixel rounding', async () => {
-  const { buildDynamicConfig } = await loadConfigDefaults();
+  const { buildDynamicConfig, DEFAULT_MAX_PIXEL_LIMIT } = await loadConfigDefaults();
   const widthMM = 1200;
   const heightMM = 4800;
   const config = buildDynamicConfig(widthMM, heightMM);
 
-  assert.equal(config.CURRENT_SCALE, 256 / heightMM);
+  assert.equal(config.CURRENT_SCALE, DEFAULT_MAX_PIXEL_LIMIT / heightMM);
   assert.equal(config.widthPX, Math.ceil(widthMM * config.CURRENT_SCALE));
-  assert.equal(config.heightPX, 256);
+  assert.equal(config.heightPX, DEFAULT_MAX_PIXEL_LIMIT);
   assert.equal(config.sheetWidthMM, widthMM);
   assert.equal(config.sheetHeightMM, heightMM);
 });

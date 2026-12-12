@@ -9,10 +9,9 @@ const engineContext = vm.createContext({ setTimeout });
 const calls = {
   rasterizations: [],
   preparedParts: [],
-  broadphasePartCounts: [],
   sheetMasks: [],
   nestAttempts: [],
-  geometryOptions: [],
+  nestingOptions: [],
   previews: [],
 };
 const { outputText } = ts.transpileModule(readFileSync(engineUrl, 'utf8'), {
@@ -51,7 +50,6 @@ await engineModule.link((specifier) => {
     return new vm.SyntheticModule([
       'initWebGPU',
       'preparePartBuffers',
-      'uploadGeometryData',
       'beginSheetOnGPU',
       'readSheetPlacements',
     ], function initializePoolMock() {
@@ -59,17 +57,14 @@ await engineModule.link((specifier) => {
       this.setExport('preparePartBuffers', async (_device, _pipelines, parts) => {
         calls.preparedParts = parts;
       });
-      this.setExport('uploadGeometryData', async () => {});
       this.setExport('beginSheetOnGPU', (
         _device,
         _placementCount,
         _outputOffset,
-        partCount,
         sheetMask,
         width,
         height
       ) => {
-        calls.broadphasePartCounts.push(partCount);
         calls.sheetMasks.push({ sheetMask, width, height });
       });
       this.setExport('readSheetPlacements', async (_device, count) =>
@@ -95,7 +90,7 @@ await engineModule.link((specifier) => {
           uid: args[2].uid,
           rotation: args[2].rotation,
         });
-        calls.geometryOptions.push(args[7]);
+        calls.nestingOptions.push(args[7]);
       });
     }, { context: engineContext });
   }
@@ -126,10 +121,9 @@ const { runGridCollisionNesting } = engineModule.namespace;
 function resetCalls() {
   calls.rasterizations.length = 0;
   calls.preparedParts.length = 0;
-  calls.broadphasePartCounts.length = 0;
   calls.sheetMasks.length = 0;
   calls.nestAttempts.length = 0;
-  calls.geometryOptions.length = 0;
+  calls.nestingOptions.length = 0;
   calls.previews.length = 0;
 }
 
@@ -176,18 +170,15 @@ test('Grid Collision evaluates rotation sets and reports the best layout preview
 
   assert.equal(calls.rasterizations.length, 4);
   assert.equal(calls.preparedParts.length, 2);
-  assert.deepEqual(calls.broadphasePartCounts, [2, 2]);
+  assert.equal(calls.sheetMasks.length, 2);
   assert.deepEqual(calls.nestAttempts.map(({ rotation }) => rotation), [0, 0, 90, 90]);
   assert.deepEqual(Array.from(result.parts, (part) => part.uid), ['first', 'second']);
   assert.deepEqual(Array.from(result.parts, (part) => part.rotation), [0, 0]);
   assert.equal(result.parts[0].x, 0);
-  assert.equal(result.parts[0].y, 2);
+  assert.equal(result.parts[0].y, 32);
   assert.equal(result.parts[0].geometryPreRotated, true);
   assert.equal(result.parts[0].sourcePreviewEntities[0], 'source-preview');
-  assert.equal(calls.geometryOptions[0].interlockingPreference, false);
-  assert.equal(calls.geometryOptions[0].allowInterlocking, false);
-  assert.equal(calls.geometryOptions[0].clearanceMM, 2);
-  assert.equal(calls.geometryOptions[0].sheetPaddingPX, 112);
+  assert.equal(calls.nestingOptions[0].sheetPaddingPX, 7);
   assert.equal(result.bestGen, 1);
   assert.deepEqual(calls.previews.map((preview) => Array.from(preview.rotationAngles)), [[0], [90]]);
   assert.equal(calls.previews[0].parts.length, 2);
@@ -226,7 +217,6 @@ test('Grid Collision groups named parts and applies alternating rotation pattern
     alternatingRotation: true,
     groupByPartName: true,
     preservePartOrder: true,
-    interlockingPreference: true,
   });
 
   assert.deepEqual(
@@ -237,21 +227,18 @@ test('Grid Collision groups named parts and applies alternating rotation pattern
     calls.nestAttempts.map(({ rotation }) => rotation),
     [0, 180, 0]
   );
-  assert.equal(calls.geometryOptions[0].interlockingPreference, true);
-  assert.equal(calls.geometryOptions[0].allowInterlocking, true);
 });
 
-test('Grid Collision can explicitly allow interlocking placements', async () => {
+test('Grid Collision applies the configured part spacing in raster pixels', async () => {
   resetCalls();
   await runGridCollisionNesting({
-    baseParts: [{ uid: 'part-1' }],
+    baseParts: [{ uid: 'part-1' }, { uid: 'part-2' }],
     configProps: createConfig({ GENERATIONS: 1, POPULATION_SIZE: 1 }),
     signal: new AbortController().signal,
-    allowInterlocking: true,
+    partSpacingMM: 1.5,
   });
 
-  assert.equal(calls.geometryOptions[0].interlockingPreference, false);
-  assert.equal(calls.geometryOptions[0].allowInterlocking, true);
+  assert.equal(calls.nestingOptions[0].partClearancePX, 2);
 });
 
 test('Grid Collision forwards the leather mask dimensions to the shared GPU sheet', async () => {
@@ -269,48 +256,22 @@ test('Grid Collision forwards the leather mask dimensions to the shared GPU shee
   assert.equal(calls.sheetMasks[0].sheetMask, sheetMask);
   assert.equal(calls.sheetMasks[0].width, 100);
   assert.equal(calls.sheetMasks[0].height, 100);
+  assert.equal(calls.sheetMasks.length, 1);
+  assert.equal(calls.nestingOptions[0].sheetPaddingPX, 2);
+  assert.equal(calls.nestAttempts[0].rotation, 0);
+  assert.equal(calls.preparedParts.length, 1);
+  assert.equal(calls.preparedParts[0].w, 12);
 });
 
-test('Grid Collision shader blocks overlapping bounding boxes when interlocking is disabled', () => {
+test('Grid Collision uses raster collision, mask validation, and fused reduction for both sheet types', () => {
   const shaderUrl = new URL('../src/modules/nesting-shader.wgsl', import.meta.url);
   const shader = readFileSync(shaderUrl, 'utf8');
 
-  assert.match(shader, /if \(\(config\.interlocking_preference & 2u\) == 0u\)/);
-  assert.match(shader, /if \(overlap_width > 1e-5 && overlap_height > 1e-5\)/);
-  assert.match(shader, /collision = sheet_mask_conflicts\(position_x, position_y, position_scale\)/);
-  assert.match(
-    shader,
-    /let mask_offset = \(config\.interlocking_preference >> 3u\) \+ row \+ word_x/
-  );
-  assert.match(shader, /active_part_words\[mask_offset\]/);
-});
-
-test('Grid Collision keeps contact scoring from overriding bottom-left placement', () => {
-  const shaderUrl = new URL('../src/modules/nesting-shader.wgsl', import.meta.url);
-  const shader = readFileSync(shaderUrl, 'utf8');
-
-  assert.match(shader, /let horizontal_span = config\.sheet_w \+ 1u;/);
-  assert.match(shader, /let contact_score = min\(contact_points, config\.sheet_w\);/);
-  assert.match(
-    shader,
-    /cost = \(config\.sheet_h - pixel_y\) \* \(2u \* horizontal_span\) \+\s*\(config\.sheet_w - pixel_x\) \+ contact_score;/
-  );
-});
-
-test('Grid Collision uses the broadphase to score bounding-box overlap', () => {
-  const shaderUrl = new URL('../src/modules/nesting-shader.wgsl', import.meta.url);
-  const shader = readFileSync(shaderUrl, 'utf8');
-  const scoringFunction = shader.slice(
-    shader.indexOf('fn geometry_bounding_box_overlap_area'),
-    shader.indexOf('@compute @workgroup_size(16, 16, 1)\nfn main')
-  );
-
-  assert.match(scoringFunction, /config\.reserved_5 > 0u && config\.geometry_part_index >= 8u/);
-  assert.match(scoringFunction, /workgroup_best\[broadphase_offset \+ grid_offset\]/);
-  assert.match(scoringFunction, /let overflow_cell = sheet_cell_count/);
-  assert.match(
-    scoringFunction,
-    /let overflow_cell = sheet_cell_count;[\s\S]*?get_bounding_box_overlap_area\(\s*placed_index,\s*current_meta,\s*current_position\s*\)/
-  );
-  assert.match(scoringFunction, /for \(var placed_index = 0u; placed_index < config\.geometry_part_index/);
+  assert.match(shader, /fn sheet_mask_conflicts\(/);
+  assert.match(shader, /fn collides_with_sheet\(/);
+  assert.match(shader, /fn mark_sheet_pixel_with_clearance\(/);
+  assert.match(shader, /row_priority \* \(config\.sheet_w \+ 1u\)/);
+  assert.match(shader, /atomicLoad\(&sheet_grid\[row \+ sheet_word_x\]\) & required_low/);
+  assert.match(shader, /fn reduce_and_draw_main\(/);
+  assert.doesNotMatch(shader, /geometry_pair_conflicts|broadphase/);
 });

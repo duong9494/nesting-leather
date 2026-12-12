@@ -42,7 +42,6 @@ import type {
 
 export const GRID_COLLISION_NESTING_ALGORITHM = 'runGridCollisionNesting';
 
-const POSITION_SUBPIXEL_SCALE = 16;
 const DEFAULT_POPULATION_SIZE = 5;
 const DEFAULT_GENERATION_COUNT = 16;
 const DEFAULT_MUTATION_RATE = 0.35;
@@ -71,8 +70,7 @@ export async function runGridCollisionNesting({
     groupByPartName = false,
     preservePartOrder = false,
     shufflePartGroupsEachGeneration = false,
-    interlockingPreference = false,
-    allowInterlocking = interlockingPreference,
+    partSpacingMM = 0,
     sheetEdgeClearanceMM,
 }: GridCollisionNestingOptions): Promise<NestingEngineResult> {
     if (signal?.aborted) return { parts: [], bestGen: 1 };
@@ -81,6 +79,10 @@ export async function runGridCollisionNesting({
     if (!Number.isFinite(sheetEdgeClearance) || sheetEdgeClearance < 0) {
         throw new RangeError('Sheet edge clearance must be a non-negative number.');
     }
+    if (!Number.isFinite(partSpacingMM) || partSpacingMM < 0) {
+        throw new RangeError('Part spacing must be a non-negative number.');
+    }
+    const partClearancePX = Math.ceil(partSpacingMM * CURRENT_SCALE);
     const populationSize = configProps.GA?.POPULATION_SIZE || DEFAULT_POPULATION_SIZE;
     const configuredMutationRate = Number(configProps.GA?.MUTATION_RATE);
     const mutationRate = Number.isFinite(configuredMutationRate)
@@ -382,12 +384,10 @@ export async function runGridCollisionNesting({
                 chromosomeParts,
                 configProps.sheetMask ? heightPX : 0
             );
-            await pool.uploadGeometryData(device, pipelines, chromosomeParts);
             pool.beginSheetOnGPU(
                 device,
                 currentChromosome.length,
                 0,
-                currentChromosome.length,
                 configProps.sheetMask,
                 widthPX,
                 heightPX
@@ -400,27 +400,15 @@ export async function runGridCollisionNesting({
                 if (!rasterPart?.grid) continue;
 
                 nestOnePart(device, pipelines, rasterPart, widthPX, heightPX, index, 0, {
-                    geometryPartIndex: index,
-                    geometryPartCount: currentChromosome.length,
-                    pixelsPerMM: CURRENT_SCALE,
-                    clearanceMM: paddingMM,
                     sheetPaddingPX: Math.ceil(
-                        sheetEdgeClearance * CURRENT_SCALE * POSITION_SUBPIXEL_SCALE
+                        sheetEdgeClearance * CURRENT_SCALE
                     ),
-                    positionSubpixelScale: POSITION_SUBPIXEL_SCALE,
-                    interlockingPreference,
-                    allowInterlocking,
+                    partClearancePX,
                 });
                 if ((index + 1) % MAIN_THREAD_YIELD_INTERVAL === 0) await yieldToMainThread();
             }
 
             const placements = await pool.readSheetPlacements(device, currentChromosome.length);
-            for (const placement of placements) {
-                if (placement.placed) {
-                    placement.x /= POSITION_SUBPIXEL_SCALE;
-                    placement.y /= POSITION_SUBPIXEL_SCALE;
-                }
-            }
             const placedParts = [];
             for (let index = 0; index < currentChromosome.length; index++) {
                 const { part, rotation } = currentChromosome[index];

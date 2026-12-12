@@ -7,7 +7,6 @@ import ts from 'typescript';
 
 const moduleUrl = new URL('../src/ui-nesting-3d/nesting-sheet-layer.ts', import.meta.url);
 const sheetMaskUrl = new URL('../src/modules/sheet-mask.ts', import.meta.url);
-const sheetMaskColorUrl = new URL('../src/modules/sheet-mask-color.ts', import.meta.url);
 const sheetMaskGeometryUrl = new URL('../src/modules/sheet-mask-geometry.ts', import.meta.url);
 function compileCommonJs(url) {
   const { outputText } = ts.transpileModule(readFileSync(url, 'utf8'), {
@@ -32,7 +31,6 @@ vm.runInContext(sheetMaskOutput, vm.createContext({
   exports: sheetMaskExports,
   module: { exports: sheetMaskExports },
   require: (specifier) => ({
-    './sheet-mask-color': compileCommonJs(sheetMaskColorUrl),
     './sheet-mask-geometry': compileCommonJs(sheetMaskGeometryUrl),
   })[specifier],
 }), { filename: sheetMaskUrl.href });
@@ -99,7 +97,7 @@ test('sheet layer rebuilds sheet geometry and returns camera alignment', () => {
   assert.equal(disposedGroups.length, 4);
 });
 
-test('sheet layer renders a detected hide mask without the rectangular sheet outline', () => {
+test('sheet layer renders a mobile-provided hide mask without the rectangular sheet outline', () => {
   const scene = new THREE.Scene();
   const renderer = {};
   const layer = new moduleExports.NestingSheetLayer(scene, renderer);
