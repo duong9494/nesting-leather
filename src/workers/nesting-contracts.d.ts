@@ -83,6 +83,12 @@ export interface NestingConfig {
   sheetWidthMM?: number;
   sheetHeightMM?: number;
   sheetMask?: Uint8Array;
+  sheetMaskSource?: {
+    data: Uint8Array;
+    width: number;
+    height: number;
+  };
+  sheetMaskInsetMM?: number;
 }
 
 export interface NestingGenerationPreview {

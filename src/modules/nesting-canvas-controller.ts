@@ -9,6 +9,7 @@ import {
   setRendererInteractionActive,
 } from '../utils/three-render-utils';
 import { clearGroup, renderSelection } from '../utils/canvas-render-helper';
+import { resizeSheetMask } from './sheet-mask';
 import type { Group, Object3D } from 'three';
 import type { NestingCanvas } from '../ui-nesting-3d/nesting-canvas';
 import type { ApplicationRuntimeState } from '../store/application-runtime-state';
@@ -98,13 +99,18 @@ export class NestingCanvasController {
       return;
     }
 
+    const sheetMask = state.config.sheetMask || (
+      state.config.sheetMaskSource
+        ? resizeSheetMask(state.config.sheetMaskSource, widthPX, heightPX)
+        : undefined
+    );
     this.nestingCanvas.setSheetSize({
       widthPX,
       heightPX,
       widthMM: state.config.sheetWidthMM,
       heightMM: state.config.sheetHeightMM,
       scale: state.config.CURRENT_SCALE,
-      sheetMask: state.config.sheetMask,
+      sheetMask,
       sheetCount: state.placedParts.reduce(
         (count, part) => Math.max(count, (Number(part['sheetIndex']) || 0) + 1),
         1

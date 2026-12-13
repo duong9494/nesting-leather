@@ -31,7 +31,16 @@ export async function autoRouteNestingAlgorithm(
   if (config.sheetMask && config.sheetMask.length !== expectedMaskSize) {
     throw new RangeError('The supplied leather mask does not match the configured sheet dimensions.');
   }
-  const hasLeatherMask = Boolean(config.sheetMask);
+  if (config.sheetMaskSource &&
+      (!Number.isSafeInteger(config.sheetMaskSource.width) ||
+       config.sheetMaskSource.width <= 0 ||
+       !Number.isSafeInteger(config.sheetMaskSource.height) ||
+       config.sheetMaskSource.height <= 0 ||
+       config.sheetMaskSource.data.length !==
+         config.sheetMaskSource.width * config.sheetMaskSource.height)) {
+    throw new RangeError('The supplied high-resolution leather mask dimensions are invalid.');
+  }
+  const hasLeatherMask = Boolean(config.sheetMask || config.sheetMaskSource);
   const runConfig = mode === 'estimate'
     ? {
         ...config,

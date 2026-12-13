@@ -41,6 +41,7 @@ export interface ScoredIndividual {
     fitnessScore: number;
     totalPlaced: number;
     chromosome: ChromosomeGene[];
+    coarsePlacements?: Array<{ x: number; y: number; placed: boolean }>;
 }
 
 export function getRasterizedVariant(

@@ -24,6 +24,7 @@ export interface NestingConfig {
     width: number;
     height: number;
   };
+  sheetMaskInsetMM?: number;
 }
 
 export interface NumberSanitizerOptions {

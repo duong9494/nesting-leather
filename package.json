@@ -37,7 +37,7 @@
     "test:nesting-algorithm-router": "node --experimental-vm-modules --test tests/nesting-algorithm-router.test.mjs",
     "test:grid-collision-engine": "node --experimental-vm-modules --test tests/grid-collision-genetic-engine.test.mjs",
     "test:application-status": "node --test tests/application-status-state-service.test.mjs",
-    "test:leather-free-rotation": "node --experimental-vm-modules --test --test-concurrency=1 tests/leather-free-rotation-nesting-engine.test.mjs tests/grid-collision-genetic-engine.test.mjs tests/grid-collision-genetic-helpers.test.mjs tests/sheet-mask.test.mjs tests/nesting-sheet-layer.test.mjs tests/nesting-worker-safe-fallback.test.mjs",
+    "test:leather-free-rotation": "node --experimental-vm-modules --test --test-concurrency=1 tests/leather-free-rotation-nesting-engine.test.mjs tests/fine-resolution-nesting.test.mjs tests/grid-collision-genetic-engine.test.mjs tests/grid-collision-genetic-helpers.test.mjs tests/sheet-mask.test.mjs tests/nesting-sheet-layer.test.mjs tests/nesting-worker-safe-fallback.test.mjs",
     "test:worker-strategies": "node --experimental-vm-modules --test --test-concurrency=1 tests/bridge-lifecycle.test.mjs tests/config-form-service.test.mjs tests/part-library-state-service.test.mjs tests/cad-upload-handler.test.mjs tests/nesting-canvas-controller.test.mjs tests/nesting-worker-manager.test.mjs tests/nesting-worker-safe-fallback.test.mjs tests/nesting-algorithm-router.test.mjs tests/grid-collision-genetic-engine.test.mjs tests/webgpu-genetic-profiling.test.mjs tests/json-rasterizer.test.mjs tests/safe-layout.test.mjs"
   },
   "keywords": [],

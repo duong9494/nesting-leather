@@ -42,6 +42,12 @@ async function createHarness({
       },
       renderSelection: (_state, _group, _createMaterial) => calls.push(['selection']),
     },
+    './sheet-mask': {
+      resizeSheetMask: (source, width, height) => {
+        calls.push(['resize-mask', source, width, height]);
+        return new Uint8Array(width * height).fill(source.data[0]);
+      },
+    },
   };
   const { outputText } = ts.transpileModule(readFileSync(moduleUrl, 'utf8'), {
     compilerOptions: {
@@ -172,6 +178,36 @@ test('render reuses compatible part meshes and draws DXF previews', async () => 
   });
   assert.equal(harness.calls.some(([name, visible]) => name === 'preview-visible' && visible), true);
   assert.equal(harness.calls.some(([name]) => name === 'render'), true);
+});
+
+test('render derives a display mask from a high-resolution source', async () => {
+  const sheetMaskSource = {
+    data: new Uint8Array([1, 0, 1, 0]),
+    width: 2,
+    height: 2,
+  };
+  const harness = await createHarness({
+    stateOverrides: {
+      config: {
+        widthPX: 100,
+        heightPX: 60,
+        sheetWidthMM: 50,
+        sheetHeightMM: 30,
+        CURRENT_SCALE: 2,
+        paddingPX: 2,
+        sheetMaskSource,
+      },
+    },
+  });
+
+  harness.controller.renderScene();
+
+  const resized = harness.calls.find(([name]) => name === 'resize-mask');
+  assert.equal(resized[1], sheetMaskSource);
+  assert.equal(resized[2], 100);
+  assert.equal(resized[3], 60);
+  const sheetSize = harness.calls.find(([name]) => name === 'sheet-size')[1];
+  assert.equal(sheetSize.sheetMask.length, 100 * 60);
 });
 
 test('render disposes incompatible and obsolete mesh groups and recreates the current part', async () => {

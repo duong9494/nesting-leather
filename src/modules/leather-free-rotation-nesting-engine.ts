@@ -1,5 +1,9 @@
 import { runGridCollisionNesting } from './grid-collision-genetic-engine';
-import { insetSheetMask, LEATHER_EDGE_CLEARANCE_MM } from './sheet-mask';
+import {
+  insetSheetMask,
+  LEATHER_EDGE_CLEARANCE_MM,
+  resizeSheetMask,
+} from './sheet-mask';
 import type {
   NestingConfig,
   NestingPart,
@@ -31,13 +35,26 @@ export async function runLeatherFreeRotationNesting(
     onGenerationPreview,
   }: LeatherFreeRotationOptions
 ): Promise<NestingEngineResult> {
-  const sourceMask = configProps.sheetMask;
-  if (!sourceMask || sourceMask.length !== configProps.widthPX * configProps.heightPX) {
+  const maskSource = configProps.sheetMaskSource || (
+    configProps.sheetMask
+      ? {
+          data: configProps.sheetMask,
+          width: configProps.widthPX,
+          height: configProps.heightPX,
+        }
+      : null
+  );
+  if (!maskSource) {
+    throw new RangeError('A valid leather mask is required for free-rotation nesting.');
+  }
+  if (!configProps.sheetMaskSource &&
+      configProps.sheetMask?.length !== configProps.widthPX * configProps.heightPX) {
     throw new RangeError('A valid leather mask is required for free-rotation nesting.');
   }
   if (!Number.isFinite(configProps.CURRENT_SCALE) || configProps.CURRENT_SCALE <= 0) {
     throw new RangeError('A valid pixel scale is required for leather edge clearance.');
   }
+  const sourceMask = resizeSheetMask(maskSource, configProps.widthPX, configProps.heightPX);
   const insetMask = insetSheetMask(
     sourceMask,
     configProps.widthPX,
@@ -52,10 +69,16 @@ export async function runLeatherFreeRotationNesting(
 
   return runGridCollisionNesting({
     baseParts,
-    configProps: { ...configProps, sheetMask: insetMask },
+    configProps: {
+      ...configProps,
+      sheetMask: insetMask,
+      sheetMaskInsetMM: LEATHER_EDGE_CLEARANCE_MM,
+    },
     signal,
     rotationAngles: LEATHER_FREE_ROTATION_ANGLES,
     randomizeRotations: true,
+    sheetEdgeClearanceMM: 0,
+    partSpacingMM: configProps.paddingMM,
     onGenerationPreview,
   });
 }

@@ -13,6 +13,7 @@ const calls = {
   nestAttempts: [],
   nestingOptions: [],
   previews: [],
+  onRefine: null,
 };
 const { outputText } = ts.transpileModule(readFileSync(engineUrl, 'utf8'), {
   compilerOptions: {
@@ -112,6 +113,15 @@ await engineModule.link((specifier) => {
     });
   }
 
+  if (specifier === './fine-resolution-nesting') {
+    return new vm.SyntheticModule(['refineNestingAtFineResolution'], function initializeFineRefinerMock() {
+      this.setExport('refineNestingAtFineResolution', async (options) => {
+        calls.onRefine?.(options);
+        return null;
+      });
+    }, { context: engineContext });
+  }
+
   throw new Error(`Unexpected dependency: ${specifier}`);
 });
 
@@ -125,6 +135,7 @@ function resetCalls() {
   calls.nestAttempts.length = 0;
   calls.nestingOptions.length = 0;
   calls.previews.length = 0;
+  calls.onRefine = null;
 }
 
 function createConfig(GA = {}) {
@@ -148,6 +159,24 @@ test('Grid Collision exits before initializing GPU when cancelled', async () => 
   assert.equal(result.parts.length, 0);
   assert.equal(result.bestGen, 1);
   assert.equal(calls.rasterizations.length, 0);
+});
+
+test('Grid Collision stops when cancelled during fine-resolution refinement', async () => {
+  resetCalls();
+  const controller = new AbortController();
+  calls.onRefine = () => controller.abort();
+  const result = await runGridCollisionNesting({
+    baseParts: [{ uid: 'part-1' }],
+    configProps: createConfig({ GENERATIONS: 1, POPULATION_SIZE: 1 }),
+    signal: controller.signal,
+    onGenerationPreview(preview) {
+      calls.previews.push(preview);
+    },
+  });
+
+  assert.deepEqual(Array.from(result.parts), []);
+  assert.equal(result.bestGen, 1);
+  assert.equal(calls.previews.length, 0);
 });
 
 test('Grid Collision evaluates rotation sets and reports the best layout preview', async () => {

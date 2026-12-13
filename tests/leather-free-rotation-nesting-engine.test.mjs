@@ -55,7 +55,7 @@ const engine = compileCommonJs(
 
 const configProps = {
   CURRENT_SCALE: 0.1,
-  paddingMM: 0,
+  paddingMM: 3,
   widthPX: 20,
   heightPX: 20,
   sheetMask: new Uint8Array(400).fill(1),
@@ -87,6 +87,7 @@ test('free-rotation leather engine delegates 72 mask-aware angles to the WebGPU 
     Array.from({ length: 72 }, (_, index) => index * 5)
   );
   assert.equal(gpuOptions.randomizeRotations, true);
+  assert.equal(gpuOptions.partSpacingMM, 3);
   assert.notEqual(gpuOptions.configProps.sheetMask, configProps.sheetMask);
   assert.equal(gpuOptions.configProps.sheetMask[10 * 20], 0);
   assert.equal(gpuOptions.configProps.sheetMask[10 * 20 + 5], 1);
@@ -113,4 +114,41 @@ test('free-rotation leather engine rejects missing or incorrectly sized masks', 
     }),
     /A valid leather mask is required/
   );
+});
+
+test('free-rotation leather engine accepts a high-resolution mask without a coarse mask', async () => {
+  let gpuOptions;
+  const gpuEngine = compileCommonJs(
+    '../src/modules/leather-free-rotation-nesting-engine.ts',
+    (globals) => vm.createContext(globals),
+    {
+      './sheet-mask': compileSheetMask(),
+      './grid-collision-genetic-engine': {
+        runGridCollisionNesting: async (options) => {
+          gpuOptions = options;
+          return { parts: [], bestGen: 1 };
+        },
+      },
+    }
+  );
+  const highResolutionMask = {
+    data: new Uint8Array(80 * 80).fill(1),
+    width: 80,
+    height: 80,
+  };
+  await gpuEngine.runLeatherFreeRotationNesting({
+    baseParts: [],
+    configProps: {
+      ...configProps,
+      sheetMask: undefined,
+      sheetMaskSource: highResolutionMask,
+    },
+    signal: new AbortController().signal,
+  });
+
+  assert.equal(gpuOptions.configProps.sheetMask.length, configProps.widthPX * configProps.heightPX);
+  assert.equal(gpuOptions.configProps.sheetMaskSource, highResolutionMask);
+  assert.equal(gpuOptions.configProps.sheetMaskInsetMM, 7);
+  assert.equal(gpuOptions.sheetEdgeClearanceMM, 0);
+  assert.equal(gpuOptions.partSpacingMM, 3);
 });

@@ -99,6 +99,41 @@ test('routing selects normal rectangular nesting when no hide is uploaded', asyn
   assert.match(result.status, /Rectangular sheet nesting: 100 × 200 mm; 7 mm edge clearance and 3 mm part spacing/);
 });
 
+test('high-resolution hide masks route to leather nesting without a coarse mask', async () => {
+  const harness = await createRouterHarness();
+  const sheetMaskSource = {
+    data: new Uint8Array(8 * 8).fill(1),
+    width: 8,
+    height: 8,
+  };
+  const result = await harness.route({
+    omitSheetMask: true,
+    config: { sheetMaskSource },
+  });
+
+  assert.equal(result.algorithm, 'runLeatherFreeRotationNesting');
+  assert.equal(result.message.configProps.sheetMask, undefined);
+  assert.equal(result.message.configProps.sheetMaskSource, sheetMaskSource);
+});
+
+test('routing rejects a high-resolution mask with invalid dimensions', async () => {
+  const harness = await createRouterHarness();
+
+  await assert.rejects(
+    harness.route({
+      omitSheetMask: true,
+      config: {
+        sheetMaskSource: {
+          data: new Uint8Array(3),
+          width: 2,
+          height: 2,
+        },
+      },
+    }),
+    /high-resolution leather mask dimensions are invalid/
+  );
+});
+
 test('quick preview keeps the leather engine and applies a bounded generation budget', async () => {
   const harness = await createRouterHarness();
   const result = await harness.route({ mode: 'estimate' });

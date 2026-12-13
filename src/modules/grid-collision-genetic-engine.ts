@@ -1,4 +1,5 @@
 import { rasterizeJsonPiece } from './json-rasterizer';
+import { refineNestingAtFineResolution } from './fine-resolution-nesting';
 import * as pool from './webgpu-buffer-pool';
 import {
     collectActivePartWordCoordinates,
@@ -443,6 +444,7 @@ export async function runGridCollisionNesting({
                 bestIndividualInGen = {
                     parts: placedParts,
                     chromosome: currentChromosome,
+                    coarsePlacements: placements,
                     fitnessScore,
                     totalPlaced: placedParts.length,
                 };
@@ -452,6 +454,26 @@ export async function runGridCollisionNesting({
                 bestGlobalResult.chromosome,
                 bestIndividualInGen?.chromosome
             );
+        }
+
+        if (bestIndividualInGen) {
+            const refinedResult = await refineNestingAtFineResolution({
+                chromosome: bestIndividualInGen.chromosome,
+                coarsePlacements: bestIndividualInGen.coarsePlacements || [],
+                configProps,
+                sheetEdgeClearanceMM: sheetEdgeClearance,
+                partSpacingMM,
+                signal,
+            });
+            if (signal?.aborted) return { parts: [], bestGen: 1 };
+            if (refinedResult) {
+                bestIndividualInGen = {
+                    ...bestIndividualInGen,
+                    parts: refinedResult.parts,
+                    fitnessScore: refinedResult.fitnessScore,
+                    totalPlaced: refinedResult.totalPlaced,
+                };
+            }
         }
 
         if (bestIndividualInGen && bestIndividualInGen.fitnessScore > bestGlobalResult.fitnessScore) {
