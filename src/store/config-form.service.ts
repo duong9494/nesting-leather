@@ -1,5 +1,10 @@
 import { inject, Injectable } from '@angular/core';
-import { buildDynamicConfig, sanitizeNumber } from './config-defaults';
+import {
+  buildDynamicConfig,
+  MAX_SHEET_HEIGHT_MM,
+  MAX_SHEET_WIDTH_MM,
+  sanitizeNumber,
+} from './config-defaults';
 import { ConfigStateService } from './config-state.service';
 import { resizeSheetMask } from '../modules/sheet-mask';
 import {
@@ -18,12 +23,14 @@ export class ConfigFormService {
     const currentConfig = this.configState.config();
 
     if (field === 'sheetWidth' || field === 'sheetHeight') {
-      const widthMM = (Number.isFinite(values.width) && values.width >= 0.1
-        ? values.width
-        : 1) * 1000;
-      const heightMM = (Number.isFinite(values.height) && values.height >= 0.1
-        ? values.height
-        : 1) * 1000;
+      const widthMM = sanitizeNumber(values.width, 1.5, {
+        min: 0.1,
+        max: MAX_SHEET_WIDTH_MM / 1000,
+      }) * 1000;
+      const heightMM = sanitizeNumber(values.height, 3, {
+        min: 0.1,
+        max: MAX_SHEET_HEIGHT_MM / 1000,
+      }) * 1000;
       const nextConfig = buildDynamicConfig(widthMM, heightMM);
       if (currentConfig.sheetMaskSource) {
         nextConfig.sheetMaskSource = currentConfig.sheetMaskSource;

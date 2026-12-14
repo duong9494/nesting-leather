@@ -60,6 +60,7 @@ export function nestOnePart(
 ): boolean {
     if (!part?.grid || !device || device.destroyed) return false;
     const gpu = pool.getNestingGpuResources();
+    const bufferOffsets = pool.getPartBufferOffsets(part);
     const {
         sheetPaddingPX = 0,
         partClearancePX = 0,
@@ -110,13 +111,10 @@ export function nestOnePart(
     }
     uniformWords[16] = (pool.globalSheetMaskActive ? 4 : 0) |
         (pool.globalSheetMaskWordOffset << 3);
-    uniformWords[17] = 0;
-    uniformWords[18] = 0;
-    uniformWords[19] = 0;
+    uniformWords[17] = bufferOffsets.partGrid;
+    uniformWords[18] = bufferOffsets.partBitRows;
+    uniformWords[19] = bufferOffsets.activePartWords;
     device.queue.writeBuffer(gpu.uniformBuffer, 0, uniformData);
-    device.queue.writeBuffer(gpu.partBuffer, 0, part.grid);
-    device.queue.writeBuffer(gpu.partBitRowsBuffer, 0, partBitRows);
-    device.queue.writeBuffer(gpu.activePartWordsBuffer, 0, activePartWordCoordinates);
     device.queue.writeBuffer(gpu.drawUniformBuffer, 0, uniformData);
 
     const submit = (encoder: NestingGpuCommandEncoder): void => {

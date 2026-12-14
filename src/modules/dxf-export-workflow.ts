@@ -50,9 +50,14 @@ export class DxfExportWorkflow {
       if (data?.type === 'complete' && data.result?.blob) {
         try {
           const link = document.createElement('a');
-          link.href = URL.createObjectURL(data.result.blob);
+          const objectUrl = URL.createObjectURL(data.result.blob);
+          link.href = objectUrl;
           link.download = data.result.filename || 'nesting.dxf';
-          link.click();
+          try {
+            link.click();
+          } finally {
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+          }
           finish();
           this.callbacks.updateStatus(`✅ Exported: ${link.download}`);
         } catch (error) {

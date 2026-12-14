@@ -125,10 +125,7 @@ function getXmlDocument(xmlContent: string): Document {
   return document;
 }
 
-export function convertXmlToDxfResJson(
-  xmlContent: string,
-  originalFilename = 'pattern.xml'
-): XmlConversionResult {
+function getSourcePieces(xmlContent: string): Element[] {
   if (typeof xmlContent !== 'string' || !xmlContent.trim()) {
     throw new TypeError('XML content is required.');
   }
@@ -153,61 +150,67 @@ export function convertXmlToDxfResJson(
     );
   }
 
-  const codes = new Set<string>();
-  const pieces = sourcePieces.map((sourcePiece, index): XmlPiece => {
-    const unique = getChildText(sourcePiece, 'UNIQUE');
-    const sourceCode = getChildText(sourcePiece, 'CODE');
-    const code = unique || sourceCode || `XML_${String(index + 1).padStart(4, '0')}`;
-    if (codes.has(code)) throw new Error(`The XML contains duplicate piece identifier "${code}".`);
-    codes.add(code);
+  return sourcePieces;
+}
 
-    const name = getChildText(sourcePiece, 'NAME') || unique || code;
-    const material = getChildText(sourcePiece, 'MATERIAL') || 'Default';
-    const rawQuantity = getChildText(sourcePiece, 'QUANTITY') || '1';
-    const quantity = Number(rawQuantity);
-    if (!Number.isSafeInteger(quantity) || quantity < 1) {
-      throw new Error(`Piece "${code}" has an invalid quantity "${rawQuantity}".`);
-    }
+function parseXmlPiece(sourcePiece: Element, index: number, codes: Set<string>): XmlPiece {
+  const unique = getChildText(sourcePiece, 'UNIQUE');
+  const sourceCode = getChildText(sourcePiece, 'CODE');
+  const code = unique || sourceCode || `XML_${String(index + 1).padStart(4, '0')}`;
+  if (codes.has(code)) throw new Error(`The XML contains duplicate piece identifier "${code}".`);
+  codes.add(code);
 
-    const { vertices, width, height } = getPieceVertices(sourcePiece, `Piece "${code}"`);
-    const area = Math.abs(getSignedArea(vertices));
-    if (!Number.isFinite(area) || area <= 0 || width <= 0 || height <= 0) {
-      throw new Error(`Piece "${code}" has invalid SVG geometry.`);
-    }
+  const name = getChildText(sourcePiece, 'NAME') || unique || code;
+  const material = getChildText(sourcePiece, 'MATERIAL') || 'Default';
+  const rawQuantity = getChildText(sourcePiece, 'QUANTITY') || '1';
+  const quantity = Number(rawQuantity);
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new Error(`Piece "${code}" has an invalid quantity "${rawQuantity}".`);
+  }
 
-    const nesting = getChildElement(sourcePiece, 'NESTING_ENABLES');
-    const nestingEnables: Record<string, string> = nesting
-      ? Object.fromEntries(Array.from(nesting.attributes || []).map((attribute) => [
-        attribute.name.toLowerCase(),
-        attribute.value,
-      ]))
-      : {};
+  const { vertices, width, height } = getPieceVertices(sourcePiece, `Piece "${code}"`);
+  const area = Math.abs(getSignedArea(vertices));
+  if (!Number.isFinite(area) || area <= 0 || width <= 0 || height <= 0) {
+    throw new Error(`Piece "${code}" has invalid SVG geometry.`);
+  }
 
-    return {
-      uid: `xml_${code}_${index}`,
-      code,
-      index,
-      name: name.toUpperCase(),
-      polygon: vertices,
-      rawVertices: vertices,
-      vertices,
-      length: width,
-      width: height,
-      area,
+  const nesting = getChildElement(sourcePiece, 'NESTING_ENABLES');
+  const nestingEnables: Record<string, string> = nesting
+    ? Object.fromEntries(Array.from(nesting.attributes || []).map((attribute) => [
+      attribute.name.toLowerCase(),
+      attribute.value,
+    ]))
+    : {};
+
+  return {
+    uid: `xml_${code}_${index}`,
+    code,
+    index,
+    name: name.toUpperCase(),
+    polygon: vertices,
+    rawVertices: vertices,
+    vertices,
+    length: width,
+    width: height,
+    area,
+    material,
+    pieceinfo: {
+      piecename: name.toUpperCase(),
+      quantity,
       material,
-      pieceinfo: {
-        piecename: name.toUpperCase(),
-        quantity,
-        material,
-        mirror: String(nestingEnables['opposite'] || '').toLowerCase() === 'true',
-      },
-      orientation: 'free',
-      nestingEnables,
-      previewVertices: vertices,
-      previewEntities: [],
-    };
-  });
+      mirror: String(nestingEnables['opposite'] || '').toLowerCase() === 'true',
+    },
+    orientation: 'free',
+    nestingEnables,
+    previewVertices: vertices,
+    previewEntities: [],
+  };
+}
 
+function createXmlConversionResult(
+  pieces: XmlPiece[],
+  originalFilename: string
+): XmlConversionResult {
   return {
     succeed: true,
     message: 'Message.Success',
@@ -220,4 +223,15 @@ export function convertXmlToDxfResJson(
       createdat: new Date().toISOString(),
     },
   };
+}
+
+export function convertXmlToDxfResJson(
+  xmlContent: string,
+  originalFilename = 'pattern.xml'
+): XmlConversionResult {
+  const sourcePieces = getSourcePieces(xmlContent);
+  const codes = new Set<string>();
+  const pieces = sourcePieces.map((sourcePiece, index) => parseXmlPiece(sourcePiece, index, codes));
+
+  return createXmlConversionResult(pieces, originalFilename);
 }

@@ -100,9 +100,17 @@ async function loadParser(document) {
   return parserModule.namespace;
 }
 
-function makeDocument({ path = 'M0 0 L20 0 L20 10 L0 10 Z', quantity = '2' } = {}) {
+function makeDocument({
+  path = 'M0 0 L20 0 L20 10 L0 10 Z',
+  quantity = '2',
+  outerTransform = 'matrix(1,0,0,-1,-10,20)',
+  innerTransform,
+} = {}) {
   const pathElement = new XmlElement('path', { d: path });
-  const group = new XmlElement('g', { transform: 'matrix(1,0,0,-1,-10,20)' }, [pathElement]);
+  const content = innerTransform
+    ? new XmlElement('g', { transform: innerTransform }, [pathElement])
+    : pathElement;
+  const group = new XmlElement('g', { transform: outerTransform }, [content]);
   const svg = new XmlElement('svg', {}, [group]);
   const shape = new XmlElement('SHAPE', {}, [svg]);
   const nesting = new XmlElement('NESTING_ENABLES', {
@@ -180,6 +188,18 @@ test('converts an XML piece to the nesting shape and preserves its metadata', as
   assert.equal(piece.previewEntities.length, 0);
   assert.equal(piece.nestingEnables.rotation, 'None');
   assert.equal(piece.nestingEnables.opposite, 'False');
+});
+
+test('composes nested SVG transforms from parent to child', async () => {
+  const { convertXmlToDxfResJson } = await loadParser(makeDocument({
+    path: 'M0 0 L2 0 L2 1 L0 1 Z',
+    outerTransform: 'scale(2 1)',
+    innerTransform: 'rotate(90)',
+  }));
+  const [piece] = convertXmlToDxfResJson('<STYLE/>').data.pieces;
+
+  assert(Math.abs(piece.length - 2) < 1e-9);
+  assert(Math.abs(piece.width - 2) < 1e-9);
 });
 
 test('rejects unsupported XML declarations and duplicate piece identifiers', async () => {

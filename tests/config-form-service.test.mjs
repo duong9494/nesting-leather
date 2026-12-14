@@ -143,12 +143,12 @@ for (const [name, field, values, verify] of [
     'sheetWidth',
     { width: 2, height: 6, generations: 20, population: 48, mutation: 0.4, padding: 5 },
     (config) => {
-      assert.equal(config.sheetWidthMM, 2000);
-      assert.equal(config.sheetHeightMM, 6000);
+      assert.equal(config.sheetWidthMM, 1500);
+      assert.equal(config.sheetHeightMM, 3000);
       assert.equal(config.GA.GENERATIONS, 20);
       assert.equal(config.GA.POPULATION_SIZE, 48);
       assert.equal(config.GA.MUTATION_RATE, 0.4);
-      assert.equal(config.GA.ELITISM_COUNT, 16);
+      assert.equal(config.GA.ELITISM_COUNT, 2);
       assert.equal(config.paddingMM, 5);
     },
   ],
@@ -160,8 +160,8 @@ for (const [name, field, values, verify] of [
       assert.equal(config.GA.GENERATIONS, 1);
       assert.equal(config.GA.POPULATION_SIZE, 300);
       assert.equal(config.GA.MUTATION_RATE, 0);
-      assert.equal(config.sheetWidthMM, 1470);
-      assert.equal(config.sheetHeightMM, 6000);
+      assert.equal(config.sheetWidthMM, 1500);
+      assert.equal(config.sheetHeightMM, 3000);
     },
   ],
   [
@@ -171,7 +171,7 @@ for (const [name, field, values, verify] of [
     (config) => {
       assert.equal(config.paddingMM, 4.1);
       assert.equal(config.paddingPX, Math.ceil(4.1 * config.CURRENT_SCALE));
-      assert.equal(config.sheetWidthMM, 1470);
+      assert.equal(config.sheetWidthMM, 1500);
     },
   ],
 ]) {

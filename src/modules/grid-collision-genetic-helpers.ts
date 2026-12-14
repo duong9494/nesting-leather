@@ -4,10 +4,16 @@ import type {
     RotationAngle,
 } from '../workers/nesting-contracts';
 
-export const GRID_COLLISION_ROTATION_ANGLES: RotationAngle[] = [0, 90, 180, 270];
+export const GRID_COLLISION_ROTATION_ANGLES: RotationAngle[] =
+    Array.from({ length: 72 }, (_, index) => index * 5);
 export const PROGRESSIVE_RANDOM_CHROMOSOME_INTERVAL = 4;
 export const PLACED_PART_SCORE = 10000;
 export const ROTATION_MUTATION_FRACTION = 0.1;
+const DEFAULT_GPU_POPULATION_SIZE = 16;
+const MAX_GPU_POPULATION_SIZE = 64;
+const DEFAULT_GPU_GENERATION_COUNT = 10;
+const MAX_GPU_GENERATION_COUNT = 50;
+const PARTIAL_LAYOUT_SCORE = -10000;
 
 const PROGRESSIVE_MUTATION_BASE_WEIGHT = 0.35;
 const PROGRESSIVE_MUTATION_GROWTH_WEIGHT = 0.65;
@@ -41,7 +47,55 @@ export interface ScoredIndividual {
     fitnessScore: number;
     totalPlaced: number;
     chromosome: ChromosomeGene[];
-    coarsePlacements?: Array<{ x: number; y: number; placed: boolean }>;
+}
+
+export function getEffectiveGpuPopulationSize(
+    configuredPopulationSize: number | undefined,
+    partCount: number
+): number {
+    const configuredSize = Number(configuredPopulationSize);
+    const rawSize = Number.isFinite(configuredSize)
+        ? Math.max(2, Math.min(MAX_GPU_POPULATION_SIZE, Math.trunc(configuredSize)))
+        : DEFAULT_GPU_POPULATION_SIZE;
+    const targetSize = partCount <= 2
+        ? 8
+        : partCount > 100
+        ? 16
+        : partCount >= 50
+            ? 24
+            : partCount > 30
+                ? 32
+                : partCount > 15
+                    ? 40
+                    : MAX_GPU_POPULATION_SIZE;
+    return Math.min(rawSize, targetSize);
+}
+
+export function getEffectiveGpuGenerationCount(
+    configuredGenerationCount: number | undefined,
+    partCount: number
+): number {
+    const configuredCount = Number(configuredGenerationCount);
+    const rawCount = Number.isFinite(configuredCount)
+        ? Math.max(1, Math.trunc(configuredCount))
+        : DEFAULT_GPU_GENERATION_COUNT;
+    const targetCount = partCount > 100
+        ? 15
+        : partCount >= 50
+            ? 20
+            : partCount > 30
+                ? 25
+                : partCount > 15
+                    ? 30
+                    : Math.min(rawCount, MAX_GPU_GENERATION_COUNT);
+    return Math.min(rawCount, targetCount);
+}
+
+export function createRotationAngles(rotationStepDegrees: number): RotationAngle[] {
+    const step = Number.isFinite(rotationStepDegrees)
+        ? Math.max(1, Math.min(5, Math.trunc(rotationStepDegrees)))
+        : 5;
+    return Array.from({ length: Math.floor(360 / step) }, (_, index) => index * step);
 }
 
 export function getRasterizedVariant(
@@ -96,15 +150,158 @@ export function applyAlternatingRotationPattern(
 }
 
 export function createRandomChromosome(parts: NestingPart[]): ChromosomeGene[] {
-    const shuffledParts = [...parts];
-    for (let index = shuffledParts.length - 1; index > 0; index -= 1) {
+    const chromosome: ChromosomeGene[] = parts.map((part) => ({ part, rotation: 0 }));
+    shuffleChromosomeOrder(chromosome);
+    return chromosome;
+}
+
+export function shuffleChromosomeOrder(chromosome: ChromosomeGene[]): void {
+    for (let index = chromosome.length - 1; index > 0; index -= 1) {
         const swapIndex = Math.floor(Math.random() * (index + 1));
-        [shuffledParts[index], shuffledParts[swapIndex]] = [
-            shuffledParts[swapIndex],
-            shuffledParts[index],
+        [chromosome[index], chromosome[swapIndex]] = [
+            chromosome[swapIndex],
+            chromosome[index],
         ];
     }
-    return shuffledParts.map((part) => ({ part, rotation: 0 }));
+}
+
+export function interleaveChromosomeBySize(
+    chromosome: ChromosomeGene[],
+    getSize: (gene: ChromosomeGene) => number
+): void {
+    if (chromosome.length < 2) return;
+    const sortedGenes = [...chromosome].sort((first, second) =>
+        getSize(second) - getSize(first)
+    );
+    const sizeBands: ChromosomeGene[][] = [[], [], []];
+    sortedGenes.forEach((gene, index) => {
+        const bandIndex = Math.min(2, Math.floor(index * sizeBands.length / sortedGenes.length));
+        sizeBands[bandIndex].push(gene);
+    });
+    sizeBands.forEach(shuffleChromosomeOrder);
+
+    const interleaved: ChromosomeGene[] = [];
+    for (let index = 0; interleaved.length < chromosome.length; index += 1) {
+        for (const band of sizeBands) {
+            if (band[index]) interleaved.push(band[index]);
+        }
+    }
+    chromosome.splice(0, chromosome.length, ...interleaved);
+}
+
+function cloneChromosome(chromosome: ChromosomeGene[]): ChromosomeGene[] {
+    return chromosome.map((gene) => ({ ...gene }));
+}
+
+function selectByTournament(population: ScoredIndividual[]): ScoredIndividual {
+    const first = population[Math.floor(Math.random() * population.length)];
+    const second = population[Math.floor(Math.random() * population.length)];
+    return first.fitnessScore >= second.fitnessScore ? first : second;
+}
+
+function crossoverChromosomes(
+    parentA: ChromosomeGene[],
+    parentB: ChromosomeGene[]
+): ChromosomeGene[] {
+    const size = parentA.length;
+    if (size <= 1) return cloneChromosome(parentA);
+    const start = Math.floor(Math.random() * size);
+    const end = start + Math.floor(Math.random() * (size - start));
+    const child: Array<ChromosomeGene | undefined> = new Array(size);
+    const partCounts = new Map<NestingPart, number>();
+    for (const gene of parentA) {
+        partCounts.set(gene.part, (partCounts.get(gene.part) || 0) + 1);
+    }
+
+    const usedPartCounts = new Map<NestingPart, number>();
+    for (let index = start; index <= end; index += 1) {
+        const gene = parentA[index];
+        child[index] = { ...gene };
+        usedPartCounts.set(gene.part, (usedPartCounts.get(gene.part) || 0) + 1);
+    }
+
+    let childIndex = (end + 1) % size;
+    for (let offset = 0; offset < size; offset += 1) {
+        const gene = parentB[(end + 1 + offset) % size];
+        const usedCount = usedPartCounts.get(gene.part) || 0;
+        if (usedCount >= (partCounts.get(gene.part) || 0)) continue;
+        while (child[childIndex] !== undefined) childIndex = (childIndex + 1) % size;
+        child[childIndex] = { ...gene };
+        usedPartCounts.set(gene.part, usedCount + 1);
+    }
+
+    let parentAIndex = 0;
+    for (let index = 0; index < size; index += 1) {
+        if (child[index] !== undefined) continue;
+        while (parentAIndex < size && (usedPartCounts.get(parentA[parentAIndex].part) || 0) >=
+            (partCounts.get(parentA[parentAIndex].part) || 0)) {
+            parentAIndex += 1;
+        }
+        const gene = parentA[parentAIndex++];
+        child[index] = { ...gene };
+        usedPartCounts.set(gene.part, (usedPartCounts.get(gene.part) || 0) + 1);
+    }
+    return child as ChromosomeGene[];
+}
+
+function mutateChromosome(
+    chromosome: ChromosomeGene[],
+    mutationRate: number,
+    rotationAngles: RotationAngle[],
+    preservePartOrder: boolean
+): void {
+    if (chromosome.length > 1 && !preservePartOrder && Math.random() < mutationRate) {
+        swapTwoRandomGenes(chromosome);
+    }
+    if (chromosome.length === 0 || rotationAngles.length < 2 ||
+        Math.random() >= mutationRate) return;
+
+    const gene = chromosome[Math.floor(Math.random() * chromosome.length)];
+    const currentIndex = Math.max(0, rotationAngles.indexOf(gene.rotation));
+    const localOffset = (Math.random() < 0.5 ? -1 : 1) *
+        (1 + Math.floor(Math.random() * Math.min(3, rotationAngles.length - 1)));
+    const nextIndex = Math.random() < 0.85
+        ? (currentIndex + localOffset + rotationAngles.length) % rotationAngles.length
+        : (currentIndex + 1 + Math.floor(Math.random() * (rotationAngles.length - 1))) %
+            rotationAngles.length;
+    gene.rotation = rotationAngles[nextIndex];
+}
+
+export function evolveChromosomePopulation(
+    evaluatedPopulation: ScoredIndividual[],
+    populationSize: number,
+    mutationRate: number,
+    rotationAngles: RotationAngle[],
+    preservePartOrder: boolean
+): ChromosomeGene[][] {
+    if (evaluatedPopulation.length === 0 || populationSize <= 0) return [];
+    const sortedPopulation = [...evaluatedPopulation].sort(
+        (first, second) => second.fitnessScore - first.fitnessScore
+    );
+    const nextPopulation = sortedPopulation
+        .slice(0, Math.min(2, populationSize, sortedPopulation.length))
+        .map((individual) => cloneChromosome(individual.chromosome));
+
+    while (nextPopulation.length < populationSize) {
+        const parentA = selectByTournament(sortedPopulation).chromosome;
+        const parentB = selectByTournament(sortedPopulation).chromosome;
+        const child = preservePartOrder
+            ? cloneChromosome(parentA)
+            : crossoverChromosomes(parentA, parentB);
+        mutateChromosome(child, mutationRate, rotationAngles, preservePartOrder);
+        nextPopulation.push(child);
+    }
+    return nextPopulation;
+}
+
+export function calculateGeneticFitness(
+    placedParts: NestingPart[],
+    chromosomeSize: number,
+    efficiency: number
+): number {
+    return placedParts.length === chromosomeSize
+        ? placedParts.length * PLACED_PART_SCORE + efficiency
+        : PARTIAL_LAYOUT_SCORE + placedParts.length * 10;
 }
 
 export function groupChromosomeByPartName(
@@ -317,6 +514,6 @@ export function calculateSheetMaskFitness(
 export function getBestResult(results: Iterable<ScoredNestingResult>): ScoredNestingResult {
     return [...results].reduce(
         (best, result) => result.fitnessScore > best.fitnessScore ? result : best,
-        { parts: [], fitnessScore: -1, totalPlaced: 0, generation: 1 }
+        { parts: [], fitnessScore: Number.NEGATIVE_INFINITY, totalPlaced: 0, generation: 1 }
     );
 }

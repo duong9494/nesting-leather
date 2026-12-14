@@ -109,6 +109,30 @@ export function resizeSheetMask(
       !Number.isSafeInteger(height) || height <= 0) {
     throw new RangeError('The target sheet mask dimensions are invalid.');
   }
+  if (source.widthMM !== undefined &&
+      (!Number.isFinite(source.widthMM) || source.widthMM <= 0)) {
+    throw new RangeError('The source leather boundary width is invalid.');
+  }
+  if (source.heightMM !== undefined &&
+      (!Number.isFinite(source.heightMM) || source.heightMM <= 0)) {
+    throw new RangeError('The source leather boundary height is invalid.');
+  }
+  if (source.pixelsPerMM !== undefined &&
+      (!Number.isFinite(source.pixelsPerMM) || source.pixelsPerMM <= 0)) {
+    throw new RangeError('The source leather boundary pixel scale is invalid.');
+  }
+  if (source.widthMM !== undefined && source.pixelsPerMM !== undefined &&
+      source.width !== Math.ceil(source.widthMM * source.pixelsPerMM)) {
+    throw new RangeError(
+      'The source leather boundary width does not match its millimeter calibration.'
+    );
+  }
+  if (source.heightMM !== undefined && source.pixelsPerMM !== undefined &&
+      source.height !== Math.ceil(source.heightMM * source.pixelsPerMM)) {
+    throw new RangeError(
+      'The source leather boundary height does not match its millimeter calibration.'
+    );
+  }
 
   const mask = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {

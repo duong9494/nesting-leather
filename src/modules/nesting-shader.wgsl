@@ -3,7 +3,7 @@ struct Uniforms {
     best_x: u32, best_y: u32, part_stride: u32, candidate_w: u32,
     pixels_per_mm: f32, clearance_mm: f32, reserved_0: u32, sheet_padding_px: u32,
     reserved_1: u32, part_clearance_px: u32, reserved_2: u32, reserved_3: u32,
-    sheet_mask_config: u32, reserved_4: u32, reserved_5: u32, reserved_6: u32
+    sheet_mask_config: u32, part_grid_offset: u32, part_bit_rows_offset: u32, active_part_words_offset: u32
 }
 
 @group(0) @binding(0) var<uniform> config: Uniforms;
@@ -24,10 +24,10 @@ fn sheet_mask_conflicts(position_x: u32, position_y: u32) -> bool {
     let mask_word_offset = config.sheet_mask_config >> 3u;
 
     for (var active_idx = 0u; active_idx < config.candidate_w; active_idx += 1u) {
-        let active_coordinate = active_part_words[active_idx];
+        let active_coordinate = active_part_words[config.active_part_words_offset + active_idx];
         let part_y = active_coordinate >> 16u;
         let part_word_x = active_coordinate & 0xffffu;
-        let mask = part_bit_rows[part_y * part_word_stride + part_word_x];
+        let mask = part_bit_rows[config.part_bit_rows_offset + part_y * part_word_stride + part_word_x];
         let target_x = position_x + part_word_x * 32u;
         let sheet_word_x = target_x >> 5u;
         let shift = target_x & 31u;
@@ -55,10 +55,10 @@ fn collides_with_sheet(position_x: u32, position_y: u32) -> bool {
     let part_word_stride = (config.part_w + 31u) / 32u;
 
     for (var active_idx = 0u; active_idx < config.candidate_w; active_idx += 1u) {
-        let active_coordinate = active_part_words[active_idx];
+        let active_coordinate = active_part_words[config.active_part_words_offset + active_idx];
         let part_y = active_coordinate >> 16u;
         let part_word_x = active_coordinate & 0xffffu;
-        let mask = part_bit_rows[part_y * part_word_stride + part_word_x];
+        let mask = part_bit_rows[config.part_bit_rows_offset + part_y * part_word_stride + part_word_x];
         let target_x = position_x + part_word_x * 32u;
         let sheet_word_x = target_x >> 5u;
         let shift = target_x & 31u;
@@ -222,7 +222,7 @@ fn reduce_and_draw_main(@builtin(local_invocation_id) local_invocation_id: vec3<
         let px = pixel_index % config.part_w;
         let py = pixel_index / config.part_w;
         let part_index = py * config.part_stride + px;
-        if (part_grid_rotated[part_index] == 1u) {
+        if (part_grid_rotated[config.part_grid_offset + part_index] == 1u) {
             mark_sheet_pixel_with_clearance(best_x + px, best_y + py);
         }
     }
@@ -256,7 +256,7 @@ fn draw_part_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let best_x = best_index % candidate_w;
     let best_y = best_index / candidate_w;
     let part_index = py * config.part_stride + px;
-    if (part_grid_rotated[part_index] == 1u) {
+    if (part_grid_rotated[config.part_grid_offset + part_index] == 1u) {
         mark_sheet_pixel_with_clearance(best_x + px, best_y + py);
     }
 }

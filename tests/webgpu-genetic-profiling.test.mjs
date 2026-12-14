@@ -29,6 +29,9 @@ await engineModule.link((specifier) => {
     globalDrawUniformBuffer: {},
     globalBindGroup: {},
     globalDrawBindGroup: {},
+    getPartBufferOffsets() {
+      return { partGrid: 0, partBitRows: 0, activePartWords: 0 };
+    },
     getNestingGpuResources() {
       return {
         uniformBuffer: this.globalUniformBuffer,
@@ -60,6 +63,7 @@ const { nestOnePart } = engineModule.namespace;
 function createDevice() {
   const queueSubmissions = [];
   const pipelineCalls = [];
+  const bufferWrites = [];
   const createPass = () => ({
     setPipeline(pipeline) {
       pipelineCalls.push(pipeline);
@@ -71,9 +75,12 @@ function createDevice() {
   return {
     queueSubmissions,
     pipelineCalls,
+    bufferWrites,
     destroyed: false,
     queue: {
-      writeBuffer() {},
+      writeBuffer(buffer, offset, data) {
+        bufferWrites.push({ buffer, offset, byteLength: data.byteLength });
+      },
       submit(commands) {
         queueSubmissions.push(commands);
       },
@@ -122,6 +129,7 @@ test('nesting profile records raster search and first-part placement shortcut', 
     (18 * 17) * part.activePartWordCoordinates.length
   );
   assert.equal(device.queueSubmissions.length, 2);
+  assert.equal(device.bufferWrites.length, 6);
   assert.deepEqual(device.pipelineCalls, [
     pipelines.drawPipeline,
     pipelines.computePipeline,
@@ -192,4 +200,7 @@ test('nestOnePart writes part clearance and sheet mask metadata into uniforms', 
     source,
     /uniformWords\[16\] = \(pool\.globalSheetMaskActive \? 4 : 0\) \|\s*\(pool\.globalSheetMaskWordOffset << 3\)/
   );
+  assert.match(source, /uniformWords\[17\] = bufferOffsets\.partGrid/);
+  assert.match(source, /uniformWords\[18\] = bufferOffsets\.partBitRows/);
+  assert.match(source, /uniformWords\[19\] = bufferOffsets\.activePartWords/);
 });

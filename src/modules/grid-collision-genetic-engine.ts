@@ -9,23 +9,25 @@ import {
 import {
     applyAlternatingRotationPattern,
     calculateBoundingBoxFitness,
+    calculateGeneticFitness,
     calculateSheetMaskFitness,
     createSheetMaskAreaPrefix,
     createChromosome,
     createRandomChromosome,
+    createRotationAngles,
+    evolveChromosomePopulation,
+    getEffectiveGpuGenerationCount,
+    getEffectiveGpuPopulationSize,
     getBestResult,
     getPartGroups,
     getPartName,
     getRasterizedVariant,
     getShuffledGroupOrder,
     groupChromosomeByPartName,
+    interleaveChromosomeBySize,
     mutateChromosomeOrder,
-    reorderChromosome,
     swapTwoRandomGenes,
-    GRID_COLLISION_ROTATION_ANGLES,
-    PLACED_PART_SCORE,
     PROGRESSIVE_RANDOM_CHROMOSOME_INTERVAL,
-    ROTATION_MUTATION_FRACTION,
 } from './grid-collision-genetic-helpers';
 import type {
     ChromosomeGene,
@@ -43,10 +45,9 @@ import type {
 
 export const GRID_COLLISION_NESTING_ALGORITHM = 'runGridCollisionNesting';
 
-const DEFAULT_POPULATION_SIZE = 5;
-const DEFAULT_GENERATION_COUNT = 16;
 const DEFAULT_MUTATION_RATE = 0.35;
 const MAIN_THREAD_YIELD_INTERVAL = 16;
+const FINE_REFINEMENT_CANDIDATE_LIMIT = 3;
 
 interface PartPlacement {
     x: number;
@@ -58,12 +59,21 @@ function yieldToMainThread(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function isBetterNestingResult(
+    candidate: ScoredNestingResult,
+    current: ScoredNestingResult
+): boolean {
+    return candidate.totalPlaced > current.totalPlaced ||
+        (candidate.totalPlaced === current.totalPlaced &&
+            candidate.fitnessScore > current.fitnessScore);
+}
+
 export async function runGridCollisionNesting({
     baseParts,
     configProps,
     signal,
     onGenerationPreview,
-    rotationAngles = GRID_COLLISION_ROTATION_ANGLES,
+    rotationAngles,
     rotationAngleSets,
     randomizeRotations = false,
     alternatingRotation = false,
@@ -84,21 +94,32 @@ export async function runGridCollisionNesting({
         throw new RangeError('Part spacing must be a non-negative number.');
     }
     const partClearancePX = Math.ceil(partSpacingMM * CURRENT_SCALE);
-    const populationSize = configProps.GA?.POPULATION_SIZE || DEFAULT_POPULATION_SIZE;
+    const populationSize = getEffectiveGpuPopulationSize(
+        configProps.GA?.POPULATION_SIZE,
+        baseParts.length
+    );
     const configuredMutationRate = Number(configProps.GA?.MUTATION_RATE);
     const mutationRate = Number.isFinite(configuredMutationRate)
         ? Math.max(0, Math.min(1, configuredMutationRate))
         : DEFAULT_MUTATION_RATE;
     const rotationSchedule = Array.isArray(rotationAngleSets) && rotationAngleSets.length > 0
         ? rotationAngleSets
-        : [rotationAngles];
-    const MAX_GENERATIONS = Math.max(
-        configProps.GA?.GENERATIONS || DEFAULT_GENERATION_COUNT,
-        rotationSchedule.length
+        : [rotationAngles?.length
+            ? rotationAngles
+            : createRotationAngles(configProps.GA?.ROTATION_STEP_DEGREES ?? 5)];
+    const effectiveGenerationCount = getEffectiveGpuGenerationCount(
+        configProps.GA?.GENERATIONS,
+        baseParts.length
     );
+    const MAX_GENERATIONS = Array.isArray(rotationAngleSets) &&
+        rotationAngleSets.length > 0
+        ? Math.max(effectiveGenerationCount, rotationSchedule.length)
+        : effectiveGenerationCount;
     const rasterRotationAngles = [...new Set(rotationSchedule.flat())];
     const { device, pipelines } = await pool.initWebGPU(widthPX, heightPX);
+    pool.resetPartUploadCache();
     const rasterizedPartCache = new Map<NestingPart, Map<RotationAngle, RasterizedPart>>();
+    const fineRasterizedPartCache = new Map<NestingPart, Map<RotationAngle, RasterizedPart>>();
     const ensureRasterizedVariant = (
         part: NestingPart,
         rotation: RotationAngle
@@ -136,36 +157,17 @@ export async function runGridCollisionNesting({
         if (signal?.aborted) return { parts: [], bestGen: 1 };
         const part = baseParts[index];
         if (!rasterizedPartCache.has(part)) {
-            for (const rotation of randomizeRotations ? [0] : rasterRotationAngles) {
+            const warmupAngles = rasterRotationAngles.length > 4
+                ? [rasterRotationAngles[0]]
+                : rasterRotationAngles;
+            for (const rotation of warmupAngles) {
                 ensureRasterizedVariant(part, rotation);
             }
         }
         if ((index + 1) % MAIN_THREAD_YIELD_INTERVAL === 0) await yieldToMainThread();
     }
     if (signal?.aborted) return { parts: [], bestGen: 1 };
-    const sizeOrderedParts = baseParts
-        .map((part, originalIndex) => {
-            const variants = [...(rasterizedPartCache.get(part)?.values() || [])];
-            const smallestLongestSide = variants.length
-                ? Math.min(...variants.map((variant) => Math.max(variant.w, variant.h)))
-                : 0;
-            const smallestShortSide = variants.length
-                ? Math.min(...variants.map((variant) => Math.min(variant.w, variant.h)))
-                : 0;
-            return {
-                part,
-                originalIndex,
-                longestSide: smallestLongestSide,
-                shortestSide: smallestShortSide
-            };
-        })
-        .sort((a, b) =>
-            b.longestSide - a.longestSide ||
-            b.shortestSide - a.shortestSide ||
-            a.originalIndex - b.originalIndex
-        )
-        .map(({ part }) => part);
-    const orderedParts = preservePartOrder ? baseParts : sizeOrderedParts;
+    const orderedParts = baseParts;
     const partGroups = shufflePartGroupsEachGeneration
         ? getPartGroups(orderedParts)
         : null;
@@ -181,7 +183,9 @@ export async function runGridCollisionNesting({
         }
     }
     const bestResultByRotation = new Map<string, ScoredNestingResult>();
+    const fineCandidatesByRotation = new Map<string, ScoredNestingResult[]>();
     let previousPartGroupOrder: string[] | null = null;
+    let evolvingPopulation: ChromosomeGene[][] | null = null;
     const sheetMask = configProps.sheetMask;
     const maskAreaByRow = sheetMask
         ? createSheetMaskAreaPrefix(sheetMask, widthPX, heightPX)
@@ -207,7 +211,6 @@ export async function runGridCollisionNesting({
         bestGlobalChromosome?: ChromosomeGene[],
         bestGenerationChromosome?: ChromosomeGene[]
     ): void => {
-        if (!randomizeRotations) return;
         const requiredAngles = new Map<NestingPart, Set<RotationAngle>>();
         for (const chromosome of [
             currentChromosome,
@@ -249,19 +252,22 @@ export async function runGridCollisionNesting({
         const rotationKey = generationRotationAngles.join(',');
         let bestGlobalResult = bestResultByRotation.get(rotationKey) || {
             parts: [],
-            fitnessScore: -1,
+            fitnessScore: Number.NEGATIVE_INFINITY,
             totalPlaced: 0,
             generation: 1,
         };
-        const generationProgress = (gen - 1) / Math.max(MAX_GENERATIONS - 1, 1);
-        let bestIndividualInGen: ScoredIndividual | null = null, maxFitnessInGen = -1;
+        let bestIndividualInGen: ScoredIndividual | null = null;
+        let maxFitnessInGen = Number.NEGATIVE_INFINITY;
+        const evaluatedPopulation: ScoredIndividual[] = [];
 
         for (let pop = 0; pop < populationSize; pop++) {
             if (signal?.aborted) break;
-            let currentChromosome;
-
-            if (gen === 1) {
-                currentChromosome = randomizeRotations && pop > 0
+            let currentChromosome: ChromosomeGene[];
+            if (evolvingPopulation) {
+                currentChromosome = evolvingPopulation[pop].map((gene) => ({ ...gene }));
+            } else {
+                currentChromosome = (randomizeRotations || generationRotationAngles.length > 4) &&
+                    pop > 0
                     ? generationParts.map((part) => ({
                         part,
                         rotation: getRandomViableAngle(part, generationRotationAngles),
@@ -283,7 +289,11 @@ export async function runGridCollisionNesting({
                     pop > 0 &&
                     pop % PROGRESSIVE_RANDOM_CHROMOSOME_INTERVAL !== 0
                 ) {
-                    mutateChromosomeOrder(currentChromosome, mutationRate, generationProgress);
+                    mutateChromosomeOrder(
+                        currentChromosome,
+                        mutationRate,
+                        (gen - 1) / Math.max(MAX_GENERATIONS - 1, 1)
+                    );
                 } else if (
                     !preservePartOrder &&
                     currentChromosome.length > 1 &&
@@ -292,67 +302,18 @@ export async function runGridCollisionNesting({
                 ) {
                     swapTwoRandomGenes(currentChromosome);
                 }
-            } else if (bestGlobalResult.chromosome) {
-                if (
-                    !preservePartOrder &&
-                    progressiveMutation &&
-                    pop > 0 &&
-                    pop % PROGRESSIVE_RANDOM_CHROMOSOME_INTERVAL === 0
-                ) {
-                    currentChromosome = createRandomChromosome(generationParts);
-                } else {
-                    const inheritedChromosome = bestGlobalResult.chromosome.map((gene) => ({ ...gene }));
-                    currentChromosome = preservePartOrder
-                        ? reorderChromosome(inheritedChromosome, generationParts)
-                        : inheritedChromosome;
-                }
-                if (!preservePartOrder && progressiveMutation) {
-                    if (
-                        pop > 0 &&
-                        pop % PROGRESSIVE_RANDOM_CHROMOSOME_INTERVAL !== 0
-                    ) {
-                        mutateChromosomeOrder(currentChromosome, mutationRate, generationProgress);
-                    }
-                } else if (!preservePartOrder && currentChromosome.length > 1) {
-                    swapTwoRandomGenes(currentChromosome);
-                }
-                if (!alternatingRotation) {
-                    const rotationMutationCount = Math.max(
-                        1,
-                        Math.ceil(currentChromosome.length * ROTATION_MUTATION_FRACTION)
-                    );
-                    for (let mutation = 0; mutation < rotationMutationCount; mutation += 1) {
-                        const gene = currentChromosome[Math.floor(Math.random() * currentChromosome.length)];
-                        if (randomizeRotations) {
-                            gene.rotation = getRandomViableAngle(
-                                gene.part,
-                                generationRotationAngles,
-                                gene.rotation
-                            );
-                        } else {
-                            const variants = rasterizedPartCache.get(gene.part);
-                            const viableAngles = generationRotationAngles.filter((angle) => variants?.get(angle)?.grid);
-                            if (viableAngles.length > 1) {
-                                const alternatives = viableAngles.filter((angle) => angle !== gene.rotation);
-                                gene.rotation = alternatives[Math.floor(Math.random() * alternatives.length)];
-                            }
-                        }
-                    }
-                }
-            } else {
-                currentChromosome = createChromosome(
-                    generationParts,
-                    rasterizedPartCache,
-                    null,
-                    generationRotationAngles
-                );
-                if (!preservePartOrder && currentChromosome.length > 1) {
-                    swapTwoRandomGenes(currentChromosome);
-                }
+            }
+
+            if (gen === 1 && !preservePartOrder) {
+                interleaveChromosomeBySize(currentChromosome, (gene) => {
+                    const variant = rasterizedPartCache.get(gene.part)?.get(gene.rotation);
+                    return variant ? variant.w * variant.h : 0;
+                });
             }
 
             for (const gene of currentChromosome) {
-                if (!ensureRasterizedVariant(gene.part, gene.rotation)) {
+                if (!generationRotationAngles.includes(gene.rotation) ||
+                    !ensureRasterizedVariant(gene.part, gene.rotation)) {
                     gene.rotation = getRandomViableAngle(gene.part, generationRotationAngles);
                 }
             }
@@ -437,17 +398,22 @@ export async function runGridCollisionNesting({
             const efficiency = maskAreaByRow
                 ? calculateSheetMaskFitness(placedParts, maskAreaByRow)
                 : calculateBoundingBoxFitness(placedParts).efficiency;
-            const fitnessScore = placedParts.length * PLACED_PART_SCORE + efficiency;
+            const fitnessScore = calculateGeneticFitness(
+                placedParts,
+                currentChromosome.length,
+                efficiency
+            );
+            const evaluatedIndividual: ScoredIndividual = {
+                parts: placedParts,
+                chromosome: currentChromosome.map((gene) => ({ ...gene })),
+                fitnessScore,
+                totalPlaced: placedParts.length,
+            };
+            evaluatedPopulation.push(evaluatedIndividual);
 
             if (fitnessScore > maxFitnessInGen) {
                 maxFitnessInGen = fitnessScore;
-                bestIndividualInGen = {
-                    parts: placedParts,
-                    chromosome: currentChromosome,
-                    coarsePlacements: placements,
-                    fitnessScore,
-                    totalPlaced: placedParts.length,
-                };
+                bestIndividualInGen = evaluatedIndividual;
             }
             pruneRotationVariants(
                 currentChromosome,
@@ -456,29 +422,49 @@ export async function runGridCollisionNesting({
             );
         }
 
-        if (bestIndividualInGen) {
-            const refinedResult = await refineNestingAtFineResolution({
-                chromosome: bestIndividualInGen.chromosome,
-                coarsePlacements: bestIndividualInGen.coarsePlacements || [],
-                configProps,
-                sheetEdgeClearanceMM: sheetEdgeClearance,
-                partSpacingMM,
-                signal,
-            });
-            if (signal?.aborted) return { parts: [], bestGen: 1 };
-            if (refinedResult) {
-                bestIndividualInGen = {
-                    ...bestIndividualInGen,
-                    parts: refinedResult.parts,
-                    fitnessScore: refinedResult.fitnessScore,
-                    totalPlaced: refinedResult.totalPlaced,
-                };
-            }
-        }
+        if (signal?.aborted) return { parts: [], bestGen: 1 };
+        evolvingPopulation = evolveChromosomePopulation(
+            evaluatedPopulation,
+            populationSize,
+            mutationRate,
+            generationRotationAngles,
+            preservePartOrder
+        );
 
-        if (bestIndividualInGen && bestIndividualInGen.fitnessScore > bestGlobalResult.fitnessScore) {
-            bestGlobalResult = { ...bestIndividualInGen, generation: gen };
-            bestResultByRotation.set(rotationKey, bestGlobalResult);
+        if (bestIndividualInGen) {
+            const candidate: ScoredNestingResult = {
+                ...bestIndividualInGen,
+                chromosome: bestIndividualInGen.chromosome.map((gene) => ({ ...gene })),
+                generation: gen,
+            };
+            const fineCandidates = fineCandidatesByRotation.get(rotationKey) || [];
+            const duplicateIndex = fineCandidates.findIndex((existing) =>
+                existing.chromosome?.length === candidate.chromosome?.length &&
+                existing.chromosome?.every((gene, index) =>
+                    gene.part === candidate.chromosome?.[index].part &&
+                    gene.rotation === candidate.chromosome?.[index].rotation
+                )
+            );
+            if (duplicateIndex >= 0) {
+                if (candidate.fitnessScore > fineCandidates[duplicateIndex].fitnessScore) {
+                    fineCandidates[duplicateIndex] = candidate;
+                }
+            } else {
+                fineCandidates.push(candidate);
+            }
+            fineCandidates.sort((first, second) => second.fitnessScore - first.fitnessScore);
+            const candidateLimit = baseParts.length <= 2
+                ? 1
+                : FINE_REFINEMENT_CANDIDATE_LIMIT;
+            fineCandidatesByRotation.set(
+                rotationKey,
+                fineCandidates.slice(0, candidateLimit)
+            );
+
+            if (bestIndividualInGen.fitnessScore > bestGlobalResult.fitnessScore) {
+                bestGlobalResult = candidate;
+                bestResultByRotation.set(rotationKey, bestGlobalResult);
+            }
         }
 
         const overallBestResult = getBestResult(bestResultByRotation.values());
@@ -493,6 +479,38 @@ export async function runGridCollisionNesting({
         }
         await yieldToMainThread();
     }
-    const bestResult = getBestResult(bestResultByRotation.values());
+    const fineResultByRotation = new Map<string, ScoredNestingResult>();
+    for (const [rotationKey, candidates] of fineCandidatesByRotation) {
+        for (const candidate of candidates) {
+            if (signal?.aborted) return { parts: [], bestGen: 1 };
+            const refinedResult = await refineNestingAtFineResolution({
+                chromosome: candidate.chromosome || [],
+                configProps,
+                sheetEdgeClearanceMM: sheetEdgeClearance,
+                partSpacingMM,
+                rasterizedPartCache: fineRasterizedPartCache,
+                signal,
+            });
+            if (signal?.aborted) return { parts: [], bestGen: 1 };
+            if (!refinedResult) continue;
+            const currentBest = fineResultByRotation.get(rotationKey);
+            const scoredRefinedResult: ScoredNestingResult = {
+                ...candidate,
+                parts: refinedResult.parts,
+                fitnessScore: refinedResult.fitnessScore,
+                totalPlaced: refinedResult.totalPlaced,
+            };
+            if (!currentBest || isBetterNestingResult(scoredRefinedResult, currentBest)) {
+                fineResultByRotation.set(rotationKey, scoredRefinedResult);
+            }
+        }
+    }
+    const bestResult = [
+        ...fineResultByRotation.values(),
+        ...bestResultByRotation.values(),
+    ].reduce(
+        (best, result) => isBetterNestingResult(result, best) ? result : best,
+        { parts: [], fitnessScore: Number.NEGATIVE_INFINITY, totalPlaced: 0, generation: 1 }
+    );
     return { parts: bestResult.parts, bestGen: bestResult.generation };
 }

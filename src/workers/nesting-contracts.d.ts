@@ -79,6 +79,7 @@ export interface NestingConfig {
     ELITISM_COUNT?: number;
     PROFILE?: boolean;
     GRAVITY_WEIGHT?: number;
+    ROTATION_STEP_DEGREES?: number;
   };
   sheetWidthMM?: number;
   sheetHeightMM?: number;
@@ -87,6 +88,10 @@ export interface NestingConfig {
     data: Uint8Array;
     width: number;
     height: number;
+    widthMM?: number;
+    heightMM?: number;
+    pixelsPerMM?: number;
+    calibrationConfidence?: number;
   };
   sheetMaskInsetMM?: number;
 }

@@ -97,3 +97,50 @@ test('mask resizing rejects invalid dimensions', () => {
     height: 1,
   }, 0, 2), /target sheet mask dimensions are invalid/);
 });
+
+test('mask resizing accepts dimensions matching pixel-per-millimeter calibration', () => {
+  const resized = resizeSheetMask({
+    data: new Uint8Array(40 * 20).fill(1),
+    width: 40,
+    height: 20,
+    widthMM: 20,
+    heightMM: 10,
+    pixelsPerMM: 2,
+  }, 20, 10);
+
+  assert.equal(resized.length, 20 * 10);
+  assert.ok(resized.every((pixel) => pixel === 1));
+});
+
+test('mask resizing does not assume one pixel per millimeter without a calibration scale', () => {
+  const resized = resizeSheetMask({
+    data: new Uint8Array(20 * 10).fill(1),
+    width: 20,
+    height: 10,
+    widthMM: 40,
+    heightMM: 10,
+  }, 20, 10);
+
+  assert.equal(resized.length, 20 * 10);
+  assert.ok(resized.every((pixel) => pixel === 1));
+});
+
+test('mask resizing rejects an invalid pixel-per-millimeter scale', () => {
+  assert.throws(() => resizeSheetMask({
+    data: new Uint8Array([1]),
+    width: 1,
+    height: 1,
+    pixelsPerMM: 0,
+  }, 1, 1), /pixel scale is invalid/);
+});
+
+test('mask resizing validates calibrated source dimensions', () => {
+  assert.throws(() => resizeSheetMask({
+    data: new Uint8Array(20 * 10),
+    width: 20,
+    height: 10,
+    widthMM: 40,
+    heightMM: 10,
+    pixelsPerMM: 1,
+  }, 40, 10), /does not match its millimeter calibration/);
+});

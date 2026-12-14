@@ -103,11 +103,10 @@ export function parseTransform(transform = ''): TransformMatrix {
 
 export function getElementTransform(element: Element): TransformMatrix {
   let matrix: TransformMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-  const ancestors: Element[] = [];
   for (let current: Element | null = element; current; current = current.parentElement) {
     const transform = current.getAttribute?.('transform');
     if (transform) {
-      matrix = multiplyMatrices(matrix, parseTransform(transform));
+      matrix = multiplyMatrices(parseTransform(transform), matrix);
     }
   }
   return matrix;

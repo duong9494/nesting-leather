@@ -57,22 +57,27 @@ test('buildDynamicConfig uses defaults and respects maximum pixel dimensions', a
 
   assert.equal(config.sheetWidthMM, DEFAULT_WIDTH_MM);
   assert.equal(config.sheetHeightMM, DEFAULT_HEIGHT_MM);
-  assert(Math.max(config.widthPX, config.heightPX) <= config.MAX_PIXEL_LIMIT);
+  assert.equal(config.CURRENT_SCALE, 512 / DEFAULT_HEIGHT_MM);
+  assert.equal(config.widthPX, Math.ceil(DEFAULT_WIDTH_MM * config.CURRENT_SCALE));
+  assert.equal(config.heightPX, 512);
   assert(config.widthPX > 0);
   assert(config.heightPX > 0);
   assert(config.paddingPX >= 1);
-  assert.equal(DEFAULT_GA_CONFIG.POPULATION_SIZE, 5);
+  assert.equal(DEFAULT_GA_CONFIG.POPULATION_SIZE, 16);
+  assert.equal(DEFAULT_GA_CONFIG.GENERATIONS, 10);
+  assert.equal(DEFAULT_GA_CONFIG.ELITISM_COUNT, 2);
+  assert.equal(DEFAULT_GA_CONFIG.ROTATION_STEP_DEGREES, 5);
 });
 
 test('buildDynamicConfig preserves aspect ratio within ceil-pixel rounding', async () => {
-  const { buildDynamicConfig, DEFAULT_MAX_PIXEL_LIMIT } = await loadConfigDefaults();
+  const { buildDynamicConfig } = await loadConfigDefaults();
   const widthMM = 1200;
-  const heightMM = 4800;
+  const heightMM = 2400;
   const config = buildDynamicConfig(widthMM, heightMM);
 
-  assert.equal(config.CURRENT_SCALE, DEFAULT_MAX_PIXEL_LIMIT / heightMM);
+  assert.equal(config.CURRENT_SCALE, 512 / heightMM);
   assert.equal(config.widthPX, Math.ceil(widthMM * config.CURRENT_SCALE));
-  assert.equal(config.heightPX, DEFAULT_MAX_PIXEL_LIMIT);
+  assert.equal(config.heightPX, 512);
   assert.equal(config.sheetWidthMM, widthMM);
   assert.equal(config.sheetHeightMM, heightMM);
 });
@@ -93,6 +98,16 @@ test('buildDynamicConfig clamps invalid dimensions and keeps tiny sheets usable'
   assert.equal(tinyConfig.CURRENT_SCALE, 1);
   assert.equal(tinyConfig.widthPX, 1);
   assert.equal(tinyConfig.heightPX, 1);
+});
+
+test('buildDynamicConfig limits sheet dimensions to 1.5 m by 3 m', async () => {
+  const { buildDynamicConfig } = await loadConfigDefaults();
+  const config = buildDynamicConfig(5000, 5000);
+
+  assert.equal(config.sheetWidthMM, 1500);
+  assert.equal(config.sheetHeightMM, 3000);
+  assert.equal(config.widthPX, 256);
+  assert.equal(config.heightPX, 512);
 });
 
 test('buildInitialConfig returns independent mutable GA defaults', async () => {

@@ -13,6 +13,7 @@ const calls = {
   nestAttempts: [],
   nestingOptions: [],
   previews: [],
+  refinements: [],
   onRefine: null,
 };
 const { outputText } = ts.transpileModule(readFileSync(engineUrl, 'utf8'), {
@@ -34,8 +35,8 @@ await engineModule.link((specifier) => {
         return {
           uid: part.uid,
           grid: {},
-          w: rotation === 90 || rotation === 270 ? 8 : 12,
-          h: rotation === 90 || rotation === 270 ? 12 : 8,
+          w: part.rasterWidth ?? (rotation === 90 || rotation === 270 ? 8 : 12),
+          h: part.rasterHeight ?? (rotation === 90 || rotation === 270 ? 12 : 8),
           area: 48,
           rotation,
           rotationCenter: { x: 0, y: 0 },
@@ -50,11 +51,13 @@ await engineModule.link((specifier) => {
   if (specifier === './webgpu-buffer-pool') {
     return new vm.SyntheticModule([
       'initWebGPU',
+      'resetPartUploadCache',
       'preparePartBuffers',
       'beginSheetOnGPU',
       'readSheetPlacements',
     ], function initializePoolMock() {
       this.setExport('initWebGPU', async () => ({ device: {}, pipelines: {} }));
+      this.setExport('resetPartUploadCache', () => {});
       this.setExport('preparePartBuffers', async (_device, _pipelines, parts) => {
         calls.preparedParts = parts;
       });
@@ -116,7 +119,8 @@ await engineModule.link((specifier) => {
   if (specifier === './fine-resolution-nesting') {
     return new vm.SyntheticModule(['refineNestingAtFineResolution'], function initializeFineRefinerMock() {
       this.setExport('refineNestingAtFineResolution', async (options) => {
-        calls.onRefine?.(options);
+        calls.refinements.push(options);
+        return calls.onRefine?.(options) || null;
         return null;
       });
     }, { context: engineContext });
@@ -135,6 +139,7 @@ function resetCalls() {
   calls.nestAttempts.length = 0;
   calls.nestingOptions.length = 0;
   calls.previews.length = 0;
+  calls.refinements.length = 0;
   calls.onRefine = null;
 }
 
@@ -176,7 +181,8 @@ test('Grid Collision stops when cancelled during fine-resolution refinement', as
 
   assert.deepEqual(Array.from(result.parts), []);
   assert.equal(result.bestGen, 1);
-  assert.equal(calls.previews.length, 0);
+  assert.equal(calls.previews.length, 1);
+  assert.equal(calls.refinements.length, 1);
 });
 
 test('Grid Collision evaluates rotation sets and reports the best layout preview', async () => {
@@ -199,8 +205,11 @@ test('Grid Collision evaluates rotation sets and reports the best layout preview
 
   assert.equal(calls.rasterizations.length, 4);
   assert.equal(calls.preparedParts.length, 2);
-  assert.equal(calls.sheetMasks.length, 2);
-  assert.deepEqual(calls.nestAttempts.map(({ rotation }) => rotation), [0, 0, 90, 90]);
+  assert.equal(calls.sheetMasks.length, 4);
+  assert.deepEqual(
+    calls.nestAttempts.map(({ rotation }) => rotation),
+    [0, 0, 0, 0, 90, 90, 90, 90]
+  );
   assert.deepEqual(Array.from(result.parts, (part) => part.uid), ['first', 'second']);
   assert.deepEqual(Array.from(result.parts, (part) => part.rotation), [0, 0]);
   assert.equal(result.parts[0].x, 0);
@@ -231,6 +240,80 @@ test('Grid Collision randomizes free-rotation genes from the full supplied angle
   assert.equal(calls.nestAttempts[1].rotation % 5, 0);
 });
 
+test('Grid Collision keeps 72 rotation angles from increasing configured generation count', async () => {
+  resetCalls();
+  await runGridCollisionNesting({
+    baseParts: [{ uid: 'part' }],
+    configProps: createConfig({ GENERATIONS: 20, POPULATION_SIZE: 2 }),
+    signal: new AbortController().signal,
+    rotationAngles: Array.from({ length: 72 }, (_, index) => index * 5),
+    randomizeRotations: true,
+    onGenerationPreview(preview) {
+      calls.previews.push(preview);
+    },
+  });
+
+  assert.equal(calls.previews.length, 20);
+});
+
+test('Grid Collision refines unique finalists after all coarse generations', async () => {
+  resetCalls();
+  calls.onRefine = () => ({
+    parts: [{ uid: 'fine-result' }],
+    fitnessScore: 100000,
+    totalPlaced: 1,
+  });
+  const result = await runGridCollisionNesting({
+    baseParts: [{ uid: 'part-1' }],
+    configProps: createConfig({ GENERATIONS: 4, POPULATION_SIZE: 1 }),
+    signal: new AbortController().signal,
+    rotationAngles: [0],
+    preservePartOrder: true,
+    onGenerationPreview(preview) {
+      calls.previews.push(preview);
+    },
+  });
+
+  assert.equal(calls.previews.length, 4);
+  assert.equal(calls.refinements.length, 1);
+  assert.equal(typeof calls.refinements[0].rasterizedPartCache.get, 'function');
+  assert.equal(result.parts[0].uid, 'fine-result');
+});
+
+test('Grid Collision keeps a complete coarse layout when fine refinement is partial', async () => {
+  resetCalls();
+  calls.onRefine = () => ({
+    parts: [{ uid: 'partial-fine-result' }],
+    fitnessScore: 100000,
+    totalPlaced: 1,
+  });
+  const result = await runGridCollisionNesting({
+    baseParts: [{ uid: 'part-1' }, { uid: 'part-2' }],
+    configProps: createConfig({ GENERATIONS: 1, POPULATION_SIZE: 1 }),
+    signal: new AbortController().signal,
+    rotationAngles: [0],
+    preservePartOrder: true,
+  });
+
+  assert.equal(result.parts.length, 2);
+  assert.deepEqual(Array.from(result.parts, (part) => part.uid), ['part-1', 'part-2']);
+});
+
+test('Grid Collision limits final fine refinement to three candidates per rotation set', async () => {
+  resetCalls();
+  await runGridCollisionNesting({
+    baseParts: [{ uid: 'part-1' }],
+    configProps: createConfig({ GENERATIONS: 10, POPULATION_SIZE: 1 }),
+    signal: new AbortController().signal,
+    rotationAngles: [0, 90, 180, 270],
+    randomizeRotations: true,
+    preservePartOrder: true,
+  });
+
+  assert.ok(calls.refinements.length > 0);
+  assert.ok(calls.refinements.length <= 3);
+});
+
 test('Grid Collision groups named parts and applies alternating rotation pattern', async () => {
   resetCalls();
   const baseParts = [
@@ -250,11 +333,11 @@ test('Grid Collision groups named parts and applies alternating rotation pattern
 
   assert.deepEqual(
     calls.nestAttempts.map(({ uid }) => uid),
-    ['a-first', 'a-second', 'b-only']
+    ['a-first', 'a-second', 'b-only', 'a-first', 'a-second', 'b-only']
   );
   assert.deepEqual(
     calls.nestAttempts.map(({ rotation }) => rotation),
-    [0, 180, 0]
+    [0, 180, 0, 180, 0, 180]
   );
 });
 
@@ -285,11 +368,43 @@ test('Grid Collision forwards the leather mask dimensions to the shared GPU shee
   assert.equal(calls.sheetMasks[0].sheetMask, sheetMask);
   assert.equal(calls.sheetMasks[0].width, 100);
   assert.equal(calls.sheetMasks[0].height, 100);
-  assert.equal(calls.sheetMasks.length, 1);
+  assert.equal(calls.sheetMasks.length, 2);
   assert.equal(calls.nestingOptions[0].sheetPaddingPX, 2);
   assert.equal(calls.nestAttempts[0].rotation, 0);
   assert.equal(calls.preparedParts.length, 1);
-  assert.equal(calls.preparedParts[0].w, 12);
+  assert.ok([8, 12].includes(calls.preparedParts[0].w));
+});
+
+test('Grid Collision interleaves size bands so small parts spread between larger ones', async () => {
+  resetCalls();
+  const contextMath = vm.runInContext('Math', engineContext);
+  const originalRandom = contextMath.random;
+  contextMath.random = () => 0;
+  try {
+    await runGridCollisionNesting({
+      baseParts: [
+        { uid: 'large-a', rasterWidth: 30, rasterHeight: 20 },
+        { uid: 'large-b', rasterWidth: 28, rasterHeight: 18 },
+        { uid: 'medium-a', rasterWidth: 15, rasterHeight: 10 },
+        { uid: 'medium-b', rasterWidth: 12, rasterHeight: 9 },
+        { uid: 'small-a', rasterWidth: 5, rasterHeight: 4 },
+        { uid: 'small-b', rasterWidth: 4, rasterHeight: 3 },
+      ],
+      configProps: createConfig({ GENERATIONS: 1, POPULATION_SIZE: 1 }),
+      signal: new AbortController().signal,
+      rotationAngles: [0],
+    });
+  } finally {
+    contextMath.random = originalRandom;
+  }
+
+  assert.deepEqual(
+    calls.nestAttempts.map(({ uid }) => uid),
+    [
+      'large-b', 'medium-b', 'small-b', 'large-a', 'medium-a', 'small-a',
+      'large-b', 'medium-b', 'small-b', 'large-a', 'medium-a', 'small-a',
+    ]
+  );
 });
 
 test('Grid Collision uses raster collision, mask validation, and fused reduction for both sheet types', () => {

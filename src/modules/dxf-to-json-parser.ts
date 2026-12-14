@@ -36,6 +36,14 @@ const {
     extractOuterContour,
 } = contours;
 
+type BlockGeometryData = Pick<
+    ParsedDxfGeometry,
+    'blocksGeometry' | 'blocksContours' | 'blocksContourOrigins' |
+    'blocksPreviewEntities' | 'blocksMetaInfo'
+>;
+
+type InsertGeometryData = Pick<ParsedDxfGeometry, 'insertCounts' | 'insertInstances'>;
+
 export {
     parseDxfTextMetadata,
     extractPolylineVertices,
@@ -60,11 +68,7 @@ export {
 
 function addStandaloneEntityContours(
     entityLines: string[],
-    geometryData: Pick<
-        ParsedDxfGeometry,
-        'blocksGeometry' | 'blocksContours' | 'blocksContourOrigins' |
-        'blocksPreviewEntities' | 'blocksMetaInfo'
-    >,
+    geometryData: BlockGeometryData,
     patternOnly: boolean
 ): void {
     const records = getEntityRecords(entityLines);
@@ -130,6 +134,116 @@ function addStandaloneEntityContours(
     }
 }
 
+function parseBlockRecord(
+    lines: string[],
+    startIndex: number,
+    geometryData: BlockGeometryData,
+    patternOnly: boolean
+): number {
+    let blockName = '';
+    let rawVertices: Point2D[] = [];
+    const blockLines: string[] = [];
+    let index = startIndex + 2;
+
+    while (index < lines.length && !(lines[index] === '0' && lines[index + 1] === 'ENDBLK')) {
+        blockLines.push(lines[index]);
+        blockLines.push(lines[index + 1]);
+        index += 2;
+    }
+
+    const metadata = patternOnly
+        ? { pieceName: '', materialName: 'Default', quantity: 1 }
+        : parseDxfTextMetadata(blockLines);
+    const outerContour = extractOuterContour(blockLines);
+    const previewEntities = extractBlockPreviewEntities(blockLines);
+    const blockOuterContours = outerContour.length > 0 ? [outerContour] : [];
+    if (blockOuterContours.length > 0) rawVertices = blockOuterContours[0];
+
+    for (let i = 0; i < blockLines.length - 1 && blockLines[i] !== '0'; i += 2) {
+        if (blockLines[i] === '2') {
+            blockName = blockLines[i + 1];
+            break;
+        }
+    }
+
+    if (blockName && rawVertices.length > 0) {
+        const contourOrigin = rawVertices.reduce((origin, vertex) => ({
+            x: Math.min(origin.x, vertex.x),
+            y: Math.min(origin.y, vertex.y),
+        }), { x: Infinity, y: Infinity });
+        geometryData.blocksGeometry[blockName] = normalizeBlockVertices(rawVertices);
+        geometryData.blocksContours[blockName] = blockOuterContours.map(normalizeBlockVertices);
+        geometryData.blocksContourOrigins[blockName] = contourOrigin;
+        geometryData.blocksPreviewEntities[blockName] = previewEntities;
+        geometryData.blocksMetaInfo[blockName] = {
+            name: metadata.pieceName || blockName.replace(/_/g, ' '),
+            material: metadata.materialName,
+            quantity: metadata.quantity,
+        };
+    }
+
+    return index + 2;
+}
+
+function parseInsertRecord(
+    lines: string[],
+    startIndex: number,
+    geometryData: InsertGeometryData
+): number {
+    const entityLines: string[] = [];
+    let targetBlockRef = '';
+    let index = startIndex + 2;
+
+    while (index < lines.length && lines[index] !== '0') {
+        entityLines.push(lines[index]);
+        entityLines.push(lines[index + 1]);
+        if (lines[index] === '2') targetBlockRef = lines[index + 1];
+        index += 2;
+    }
+
+    if (targetBlockRef) {
+        const transform = extractInsertTransform(entityLines);
+        if (!geometryData.insertInstances[targetBlockRef]) {
+            geometryData.insertInstances[targetBlockRef] = [];
+        }
+        const arrayCount = transform.rowCount * transform.columnCount;
+        if (arrayCount > 4096) {
+            throw new Error(`DXF INSERT "${targetBlockRef}" exceeds 4096 array instances.`);
+        }
+        for (let row = 0; row < transform.rowCount; row += 1) {
+            for (let column = 0; column < transform.columnCount; column += 1) {
+                geometryData.insertInstances[targetBlockRef].push({
+                    x: transform.x + column * transform.columnSpacing,
+                    y: transform.y + row * transform.rowSpacing,
+                    rotation: transform.rotation,
+                    scaleX: transform.scaleX,
+                    scaleY: transform.scaleY,
+                });
+            }
+        }
+        geometryData.insertCounts[targetBlockRef] =
+            (geometryData.insertCounts[targetBlockRef] || 0) + arrayCount;
+    }
+
+    return index;
+}
+
+function collectStandaloneEntityRecord(
+    lines: string[],
+    startIndex: number,
+    entityLines: string[]
+): number {
+    entityLines.push('0', lines[startIndex + 1]);
+    let index = startIndex + 2;
+
+    while (index < lines.length && lines[index] !== '0') {
+        entityLines.push(lines[index], lines[index + 1]);
+        index += 2;
+    }
+
+    return index;
+}
+
 /**
  * Lấy danh sách blocks và số lần insert từ document DXF.
  * @param {string} dxfContent
@@ -140,13 +254,17 @@ export function parseDxfGeometry(
     { patternOnly = false }: { patternOnly?: boolean } = {}
 ): NormalizedDxfGeometry {
     const lines = dxfContent.split(/\r?\n/).map((line) => line.trim());
-    const blocksGeometry: ParsedDxfGeometry['blocksGeometry'] = {};
-    const blocksContours: ParsedDxfGeometry['blocksContours'] = {};
-    const blocksContourOrigins: ParsedDxfGeometry['blocksContourOrigins'] = {};
-    const blocksPreviewEntities: ParsedDxfGeometry['blocksPreviewEntities'] = {};
-    const blocksMetaInfo: ParsedDxfGeometry['blocksMetaInfo'] = {};
-    const insertCounts: ParsedDxfGeometry['insertCounts'] = {};
-    const insertInstances: ParsedDxfGeometry['insertInstances'] = {};
+    const geometryData: BlockGeometryData = {
+        blocksGeometry: {},
+        blocksContours: {},
+        blocksContourOrigins: {},
+        blocksPreviewEntities: {},
+        blocksMetaInfo: {},
+    };
+    const insertData: InsertGeometryData = {
+        insertCounts: {},
+        insertInstances: {},
+    };
     const standaloneEntityLines: string[] = [];
 
     let currentSection = '';
@@ -163,84 +281,12 @@ export function parseDxfGeometry(
         }
 
         if (currentSection === 'BLOCKS' && groupCode === '0' && dataValue === 'BLOCK') {
-            let blockName = '';
-            let rawVertices: Point2D[] = [];
-            const blockLines: string[] = [];
-            index += 2;
-
-            while (index < lines.length && !(lines[index] === '0' && lines[index + 1] === 'ENDBLK')) {
-                blockLines.push(lines[index]);
-                blockLines.push(lines[index + 1]);
-                index += 2;
-            }
-
-            const metadata = patternOnly
-                ? { pieceName: '', materialName: 'Default', quantity: 1 }
-                : parseDxfTextMetadata(blockLines);
-            const outerContour = extractOuterContour(blockLines);
-            const previewEntities = extractBlockPreviewEntities(blockLines);
-            const blockOuterContours = outerContour.length > 0 ? [outerContour] : [];
-            if (blockOuterContours.length > 0) rawVertices = blockOuterContours[0];
-
-            for (let i = 0; i < blockLines.length - 1 && blockLines[i] !== '0'; i += 2) {
-                if (blockLines[i] === '2') {
-                    blockName = blockLines[i + 1];
-                    break;
-                }
-            }
-
-            if (blockName && rawVertices.length > 0) {
-                const contourOrigin = rawVertices.reduce((origin, vertex) => ({
-                    x: Math.min(origin.x, vertex.x),
-                    y: Math.min(origin.y, vertex.y),
-                }), { x: Infinity, y: Infinity });
-                blocksGeometry[blockName] = normalizeBlockVertices(rawVertices);
-                blocksContours[blockName] = blockOuterContours.map(normalizeBlockVertices);
-                blocksContourOrigins[blockName] = contourOrigin;
-                blocksPreviewEntities[blockName] = previewEntities;
-                blocksMetaInfo[blockName] = {
-                    name: metadata.pieceName || blockName.replace(/_/g, ' '),
-                    material: metadata.materialName,
-                    quantity: metadata.quantity,
-                };
-            }
-
-            index += 2;
+            index = parseBlockRecord(lines, index, geometryData, patternOnly);
             continue;
         }
 
         if (currentSection === 'ENTITIES' && groupCode === '0' && dataValue === 'INSERT') {
-            const entityLines: string[] = [];
-            let targetBlockRef = '';
-            index += 2;
-
-            while (index < lines.length && lines[index] !== '0') {
-                entityLines.push(lines[index]);
-                entityLines.push(lines[index + 1]);
-                if (lines[index] === '2') targetBlockRef = lines[index + 1];
-                index += 2;
-            }
-
-            if (targetBlockRef) {
-                const transform = extractInsertTransform(entityLines);
-                if (!insertInstances[targetBlockRef]) insertInstances[targetBlockRef] = [];
-                const arrayCount = transform.rowCount * transform.columnCount;
-                if (arrayCount > 4096) {
-                    throw new Error(`DXF INSERT "${targetBlockRef}" exceeds 4096 array instances.`);
-                }
-                for (let row = 0; row < transform.rowCount; row += 1) {
-                    for (let column = 0; column < transform.columnCount; column += 1) {
-                        insertInstances[targetBlockRef].push({
-                            x: transform.x + column * transform.columnSpacing,
-                            y: transform.y + row * transform.rowSpacing,
-                            rotation: transform.rotation,
-                            scaleX: transform.scaleX,
-                            scaleY: transform.scaleY,
-                        });
-                    }
-                }
-                insertCounts[targetBlockRef] = (insertCounts[targetBlockRef] || 0) + arrayCount;
-            }
+            index = parseInsertRecord(lines, index, insertData);
             continue;
         }
 
@@ -250,36 +296,20 @@ export function parseDxfGeometry(
             dataValue !== 'ENDSEC' &&
             dataValue !== 'SECTION'
         ) {
-            standaloneEntityLines.push('0', dataValue);
-            index += 2;
-            while (index < lines.length && lines[index] !== '0') {
-                standaloneEntityLines.push(lines[index], lines[index + 1]);
-                index += 2;
-            }
+            index = collectStandaloneEntityRecord(lines, index, standaloneEntityLines);
             continue;
         }
 
         index += 2;
     }
 
-    if (Object.keys(blocksGeometry).length === 0 && standaloneEntityLines.length > 0) {
-        addStandaloneEntityContours(standaloneEntityLines, {
-            blocksGeometry,
-            blocksContours,
-            blocksContourOrigins,
-            blocksPreviewEntities,
-            blocksMetaInfo,
-        }, patternOnly);
+    if (Object.keys(geometryData.blocksGeometry).length === 0 && standaloneEntityLines.length > 0) {
+        addStandaloneEntityContours(standaloneEntityLines, geometryData, patternOnly);
     }
 
     return {
-        blocksGeometry,
-        blocksContours,
-        blocksContourOrigins,
-        blocksPreviewEntities,
-        blocksMetaInfo,
-        insertCounts,
-        insertInstances
+        ...geometryData,
+        ...insertData,
     };
 }
 

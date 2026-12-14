@@ -176,8 +176,21 @@ export async function startApplication(
     },
   });
 
+  let disposed = false;
   return () => {
+    if (disposed) return;
+    disposed = true;
     disposeApplicationEvents();
     disposeCommandBindings();
+    const worker = state.worker;
+    state.worker = null;
+    if (worker) {
+      worker.terminate();
+      nestingControlsState.setNestingWorkerRunning(false);
+    }
+    state.discardWorkerResult = false;
+    state.restartAfterWorker = false;
+    state.stopRequested = false;
+    state.activeRunConfig = null;
   };
 }

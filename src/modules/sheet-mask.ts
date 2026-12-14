@@ -4,6 +4,10 @@ export interface BinarySheetMaskSource {
   data: Uint8Array;
   width: number;
   height: number;
+  widthMM?: number;
+  heightMM?: number;
+  pixelsPerMM?: number;
+  calibrationConfidence?: number;
 }
 
 export const SHEET_EDGE_CLEARANCE_MM = 7;

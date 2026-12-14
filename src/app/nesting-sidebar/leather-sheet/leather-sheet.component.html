@@ -3,7 +3,7 @@
   <div class="section-body leather-sheet-body">
     @if (configState.config().sheetMask) {
       <p class="leather-status" role="status">
-        Mobile leather boundary is active. Nesting is constrained to the supplied mask.
+        Mobile leather boundary is active. Nesting is calibrated by the configured px/mm scale.
       </p>
     } @else if (configState.config().sheetMaskSource) {
       <p class="leather-status" role="status">

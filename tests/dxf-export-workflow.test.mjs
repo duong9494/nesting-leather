@@ -15,6 +15,7 @@ const { outputText } = ts.transpileModule(readFileSync(moduleUrl, 'utf8'), {
 function createHarness(options = {}) {
   const events = [];
   const anchors = [];
+  const timers = [];
   const module = { exports: {} };
   const worker = {
     terminated: false,
@@ -39,7 +40,14 @@ function createHarness(options = {}) {
     },
     exports: module.exports,
     module,
-    URL: { createObjectURL: () => 'blob:export' },
+    URL: {
+      createObjectURL: () => 'blob:export',
+      revokeObjectURL: (url) => events.push(['revoke', url]),
+    },
+    setTimeout: (callback) => {
+      timers.push(callback);
+      return timers.length;
+    },
   });
   vm.runInContext(outputText, context, { filename: moduleUrl.href });
 
@@ -54,7 +62,7 @@ function createHarness(options = {}) {
     updateStatus: (message) => events.push(['status', message]),
   });
 
-  return { anchors, events, state, worker, workflow };
+  return { anchors, events, state, timers, worker, workflow };
 }
 
 test('exports nesting through a dedicated worker and completes once', () => {
@@ -78,6 +86,9 @@ test('exports nesting through a dedicated worker and completes once', () => {
   assert.equal(completed, 1);
   assert.equal(harness.worker.terminated, true);
   assert.equal(harness.anchors[0].download, 'layout.dxf');
+  assert.equal(harness.timers.length, 1);
+  harness.timers[0]();
+  assert.deepEqual(harness.events.at(-1), ['revoke', 'blob:export']);
   assert.deepEqual(
     JSON.parse(JSON.stringify(harness.events.find(([type]) => type === 'post')[1])),
     {
