@@ -1,7 +1,13 @@
 import type { CV, Mat, MatVector } from '@techstark/opencv-js';
 
-export type LeatherReferenceMode = 'corner-markers' | 'a4';
+export type LeatherReferenceMode = 'corner-markers' | 'a4' | 'color-swatch';
 export type LeatherForegroundPolarity = 'dark' | 'light';
+export const COLOR_SWATCH_SIZE_MM = 150;
+
+export interface LeatherColorSamplePoint {
+  x: number;
+  y: number;
+}
 
 interface LeatherScanOptionsBase {
   foregroundPolarity: LeatherForegroundPolarity;
@@ -15,6 +21,10 @@ export type LeatherScanOptions = LeatherScanOptionsBase & (
     }
   | {
       referenceMode: 'a4';
+    }
+  | {
+      referenceMode: 'color-swatch';
+      samplePoint: LeatherColorSamplePoint;
     }
 );
 
@@ -62,6 +72,12 @@ function assertValidOptions(options: LeatherScanOptions): void {
       (!Number.isFinite(options.referenceWidthMM) || options.referenceWidthMM <= 0 ||
        !Number.isFinite(options.referenceHeightMM) || options.referenceHeightMM <= 0)) {
     throw new RangeError('Reference dimensions must be positive finite values.');
+  }
+  if (options.referenceMode === 'color-swatch' &&
+      (!Number.isFinite(options.samplePoint.x) || options.samplePoint.x < 0 ||
+       options.samplePoint.x > 1 || !Number.isFinite(options.samplePoint.y) ||
+       options.samplePoint.y < 0 || options.samplePoint.y > 1)) {
+    throw new RangeError('Select a point inside the 15 × 15 cm color reference.');
   }
 }
 
@@ -227,12 +243,126 @@ function findA4Reference(
   return candidates[0]?.corners || null;
 }
 
+function findColorSwatchReference(
+  cv: CV,
+  source: Mat,
+  samplePoint: LeatherColorSamplePoint
+): Point[] | null {
+  const rgb = new cv.Mat();
+  const hsv = new cv.Mat();
+  const threshold = new cv.Mat();
+  const hueWrap = new cv.Mat();
+  const lowerBound = new cv.Mat(source.rows, source.cols, cv.CV_8UC3);
+  const upperBound = new cv.Mat(source.rows, source.cols, cv.CV_8UC3);
+  const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(7, 7));
+  const cleaned = new cv.Mat();
+  const contours = new cv.MatVector();
+  const hierarchy = new cv.Mat();
+  try {
+    cv.cvtColor(source, rgb, cv.COLOR_RGBA2RGB);
+    cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV);
+    const sampleX = Math.min(source.cols - 1, Math.round(samplePoint.x * (source.cols - 1)));
+    const sampleY = Math.min(source.rows - 1, Math.round(samplePoint.y * (source.rows - 1)));
+    const sampleOffset = (sampleY * source.cols + sampleX) * 3;
+    const hue = hsv.data[sampleOffset];
+    const saturation = hsv.data[sampleOffset + 1];
+    const value = hsv.data[sampleOffset + 2];
+    if (saturation < 45 || value < 30) {
+      throw new Error('The selected point is not a clearly colored part of the 15 × 15 cm reference.');
+    }
+
+    const hueTolerance = 12;
+    const lowerSaturation = Math.max(35, saturation - 70);
+    const upperSaturation = Math.min(255, saturation + 70);
+    const lowerValue = Math.max(25, value - 80);
+    const upperValue = Math.min(255, value + 80);
+    const lowHue = hue - hueTolerance;
+    const highHue = hue + hueTolerance;
+    const applyHueRange = (minimumHue: number, maximumHue: number, output: Mat): void => {
+      lowerBound.setTo(new cv.Scalar(minimumHue, lowerSaturation, lowerValue, 0));
+      upperBound.setTo(new cv.Scalar(maximumHue, upperSaturation, upperValue, 0));
+      cv.inRange(hsv, lowerBound, upperBound, output);
+    };
+    if (lowHue < 0) {
+      applyHueRange(0, highHue, threshold);
+      applyHueRange(180 + lowHue, 179, hueWrap);
+      cv.bitwise_or(threshold, hueWrap, threshold);
+    } else if (highHue > 179) {
+      applyHueRange(lowHue, 179, threshold);
+      applyHueRange(0, highHue - 180, hueWrap);
+      cv.bitwise_or(threshold, hueWrap, threshold);
+    } else {
+      applyHueRange(lowHue, highHue, threshold);
+    }
+
+    cv.morphologyEx(threshold, cleaned, cv.MORPH_CLOSE, kernel);
+    cv.morphologyEx(cleaned, cleaned, cv.MORPH_OPEN, kernel);
+    cv.findContours(
+      cleaned,
+      contours,
+      hierarchy,
+      cv.RETR_EXTERNAL,
+      cv.CHAIN_APPROX_SIMPLE
+    );
+
+    const sample = new cv.Point(sampleX, sampleY);
+    const minimumArea = source.cols * source.rows * 0.0005;
+    const maximumArea = source.cols * source.rows * 0.4;
+    let bestArea = 0;
+    let selectedCorners: Point[] | null = null;
+    for (let index = 0; index < contours.size(); index += 1) {
+      const contour = contours.get(index);
+      try {
+        const area = cv.contourArea(contour);
+        if (area < minimumArea || area > maximumArea ||
+            cv.pointPolygonTest(contour, sample, false) < 0) continue;
+
+        const corners = orderCorners(getContourPoints(cv, contour, 0.025));
+        if (!corners) continue;
+        const bounds = getRectangle(cv, contour);
+        const aspectRatio = bounds.width / Math.max(bounds.height, 1);
+        if (aspectRatio < 0.5 || aspectRatio > 2) continue;
+        if (area > bestArea) {
+          bestArea = area;
+          selectedCorners = corners;
+        }
+      } finally {
+        contour.delete();
+      }
+    }
+    return selectedCorners;
+  } finally {
+    rgb.delete();
+    hsv.delete();
+    threshold.delete();
+    hueWrap.delete();
+    lowerBound.delete();
+    upperBound.delete();
+    kernel.delete();
+    cleaned.delete();
+    contours.delete();
+    hierarchy.delete();
+  }
+}
+
 function detectReference(
   cv: CV,
   source: Mat,
   gray: Mat,
   options: LeatherScanOptions
 ): ReferenceDetection | null {
+  if (options.referenceMode === 'color-swatch') {
+    const corners = findColorSwatchReference(cv, source, options.samplePoint);
+    return corners
+      ? {
+          corners,
+          mode: 'color-swatch',
+          widthMM: COLOR_SWATCH_SIZE_MM,
+          heightMM: COLOR_SWATCH_SIZE_MM,
+        }
+      : null;
+  }
+
   const binary = new cv.Mat();
   const contours = new cv.MatVector();
   const hierarchy = new cv.Mat();
@@ -418,7 +548,9 @@ export function processLeatherImage(
     if (!reference) {
       throw new Error(options.referenceMode === 'corner-markers'
         ? 'Could not detect four ArUco square borders. Keep all four tags fully visible with clear contrast.'
-        : 'Could not detect an A4 reference card. Place a complete A4 card beside the hide in the same plane.');
+        : options.referenceMode === 'a4'
+          ? 'Could not detect an A4 reference card. Place a complete A4 card beside the hide in the same plane.'
+          : 'Could not detect the selected 15 × 15 cm color reference. Select a point inside its solid-colored area and keep the whole square visible.');
     }
 
     const warped = warpToReference(cv, source, reference);

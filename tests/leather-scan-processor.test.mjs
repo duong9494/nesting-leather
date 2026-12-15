@@ -131,6 +131,32 @@ function createSyntheticA4Image() {
   return { pixels, width, height };
 }
 
+function createSyntheticColorReferenceImage(swatchColor = [20, 190, 55]) {
+  const width = 500;
+  const height = 700;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    pixels[offset] = 245;
+    pixels[offset + 1] = 245;
+    pixels[offset + 2] = 245;
+    pixels[offset + 3] = 255;
+  }
+
+  const fillRect = (left, top, rectWidth, rectHeight, color) => {
+    for (let y = top; y < top + rectHeight; y += 1) {
+      for (let x = left; x < left + rectWidth; x += 1) {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = color[0];
+        pixels[offset + 1] = color[1];
+        pixels[offset + 2] = color[2];
+      }
+    }
+  };
+  fillRect(40, 40, 100, 100, swatchColor);
+  fillRect(175, 200, 220, 280, [90, 45, 20]);
+  return { pixels, width, height };
+}
+
 test('OpenCV detects ArUco outer borders despite internal code cells', () => {
   const image = createSyntheticHideImage();
   const result = processLeatherImage(
@@ -155,6 +181,46 @@ test('OpenCV detects ArUco outer borders despite internal code cells', () => {
   assert.equal(result.mask.some((pixel) => pixel === 1), true);
   assert.equal(result.mask.some((pixel) => pixel === 0), true);
   assert.equal(result.previewPixels.length, result.previewWidth * result.previewHeight * 4);
+});
+
+test('OpenCV segments the sampled HSV cloth and calibrates the hide from its 15 cm square', () => {
+  const image = createSyntheticColorReferenceImage();
+  const result = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    {
+      referenceMode: 'color-swatch',
+      samplePoint: { x: 0.18, y: 0.13 },
+      foregroundPolarity: 'dark',
+    }
+  );
+
+  assert.equal(result.referenceMode, 'color-swatch');
+  assert.equal(result.pixelsPerMM, 2);
+  assert.ok(result.widthMM > 250 && result.widthMM < 450);
+  assert.ok(result.heightMM > 300 && result.heightMM < 500);
+  assert.ok(result.areaMM2 > 0);
+  assert.equal(result.mask.length, result.maskWidth * result.maskHeight);
+});
+
+test('OpenCV color threshold handles a reference whose hue wraps around zero', () => {
+  const image = createSyntheticColorReferenceImage([220, 20, 30]);
+  const result = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    {
+      referenceMode: 'color-swatch',
+      samplePoint: { x: 0.18, y: 0.13 },
+      foregroundPolarity: 'dark',
+    }
+  );
+
+  assert.equal(result.referenceMode, 'color-swatch');
+  assert.ok(result.areaMM2 > 0);
 });
 
 test('OpenCV corrects perspective and calibrates against an A4 reference', () => {

@@ -21,6 +21,7 @@ const config = {
 };
 const configUpdates = [];
 const canvasCommands = [];
+const scanCalls = [];
 const state = {
   config: () => config,
   setConfig(nextConfig) {
@@ -40,6 +41,7 @@ function resetState() {
   });
   configUpdates.length = 0;
   canvasCommands.length = 0;
+  scanCalls.length = 0;
   controlsReady = true;
 }
 beforeEach(resetState);
@@ -85,8 +87,21 @@ const dependencies = {
   },
   '../../../modules/leather-scan-processor': {},
   '../../../modules/leather-image-scan': {
-    scanLeatherImage: async () => {
-      throw new Error('Unexpected image scan in this test.');
+    scanLeatherImage: async (_file, options) => {
+      scanCalls.push(options);
+      return {
+        mask: new Uint8Array([1, 0, 1, 1]),
+        maskWidth: 2,
+        maskHeight: 2,
+        widthMM: 100,
+        heightMM: 100,
+        pixelsPerMM: 2,
+        areaMM2: 2500,
+        preview: new Blob(),
+        previewWidth: 200,
+        previewHeight: 200,
+        referenceMode: options.referenceMode,
+      };
     },
   },
   '../../shared/components/sidebar-section-title/sidebar-section-title.component': {
@@ -106,6 +121,7 @@ const { outputText } = ts.transpileModule(readFileSync(componentUrl, 'utf8'), {
 });
 const context = vm.createContext({
   exports: {},
+  setTimeout,
   require: (specifier) => {
     assert(Object.hasOwn(dependencies, specifier), `Unexpected import: ${specifier}`);
     return dependencies[specifier];
@@ -134,6 +150,43 @@ test('leather scanner defaults the fixed ArUco frame to 1000 × 700 mm', () => {
   assert.equal(component.referenceMode, 'corner-markers');
   assert.equal(component.referenceWidthMM, 1000);
   assert.equal(component.referenceHeightMM, 700);
+});
+
+test('color swatch mode requires a click sample and passes normalized coordinates to scanning', async () => {
+  const component = new context.exports.LeatherSheetComponent();
+  component.setReferenceMode({ target: { value: 'color-swatch' } });
+  component.selectedFile = { name: 'hide.jpg' };
+
+  await component.scanLeather();
+  assert.match(component.status, /Click the solid-colored 15 × 15 cm reference/);
+  assert.equal(scanCalls.length, 0);
+
+  component.selectColorSample({
+    currentTarget: {
+      naturalWidth: 400,
+      naturalHeight: 400,
+      getBoundingClientRect: () => ({ left: 10, top: 20, width: 200, height: 100 }),
+    },
+    clientX: 70,
+    clientY: 70,
+  });
+  assert.deepEqual(
+    [component.referenceSamplePoint.x, component.referenceSamplePoint.y],
+    [0.1, 0.5]
+  );
+  assert.deepEqual(
+    [component.referenceMarkerPoint.x, component.referenceMarkerPoint.y],
+    [0.3, 0.5]
+  );
+
+  await component.scanLeather();
+  assert.equal(scanCalls.length, 1);
+  assert.equal(scanCalls[0].referenceMode, 'color-swatch');
+  assert.deepEqual(
+    [scanCalls[0].samplePoint.x, scanCalls[0].samplePoint.y],
+    [0.1, 0.5]
+  );
+  component.ngOnDestroy();
 });
 
 test('leather panel does not change boundary state before controls are ready', () => {
