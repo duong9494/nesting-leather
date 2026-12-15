@@ -44,18 +44,14 @@ async function createControls() {
 
 test('nesting controls expose run, export, and completion state', async () => {
   const controls = await createControls();
-  assert.equal(controls.lastRunMode(), 'optimize');
   assert.equal(controls.optimizeDisabled(), false);
-  assert.equal(controls.estimateDisabled(), false);
   assert.equal(controls.stopDisabled(), true);
 
   controls.setNestingWorkerRunning(true);
   assert.equal(controls.optimizeDisabled(), true);
-  assert.equal(controls.estimateDisabled(), true);
   assert.equal(controls.stopDisabled(), false);
   controls.setNestingWorkerRunning(false);
   assert.equal(controls.optimizeDisabled(), false);
-  assert.equal(controls.estimateDisabled(), false);
   assert.equal(controls.stopDisabled(), true);
   assert.equal(controls.exportDisabled(), true);
   controls.setNestingResultAvailable(true);
@@ -67,11 +63,6 @@ test('nesting controls expose run, export, and completion state', async () => {
   controls.setExporting(true);
   assert.equal(controls.exportDisabled(), true);
   controls.setExporting(false);
-  controls.setLastRunMode('estimate');
-  assert.equal(controls.lastRunMode(), 'estimate');
-  assert.equal(controls.exportDisabled(), true);
-  controls.setLastRunMode('optimize');
-  assert.equal(controls.lastRunMode(), 'optimize');
   assert.equal(controls.exportDisabled(), false);
   controls.setNestingResultAvailable(false);
   assert.equal(controls.exportDisabled(), true);
@@ -84,37 +75,32 @@ test('nesting controls expose run, export, and completion state', async () => {
   assert.equal(controls.nestingComplete(), false);
 });
 
-test('run controls are disabled while the nesting worker is running', async () => {
+test('optimization control is disabled while the nesting worker is running', async () => {
   const controls = await createControls();
 
   controls.setNestingWorkerRunning(true);
 
   assert.equal(controls.optimizeDisabled(), true);
-  assert.equal(controls.estimateDisabled(), true);
   assert.equal(controls.stopDisabled(), false);
 
   controls.setNestingWorkerRunning(false);
   assert.equal(controls.optimizeDisabled(), false);
-  assert.equal(controls.estimateDisabled(), false);
   assert.equal(controls.stopDisabled(), true);
 });
 
-test('export availability follows result, run mode, worker, and export state together', async () => {
+test('export availability follows result, worker, and export state together', async () => {
   const controls = await createControls();
 
   const states = [
-    { available: false, mode: 'optimize', running: false, exporting: false, disabled: true },
-    { available: true, mode: 'optimize', running: false, exporting: false, disabled: false },
-    { available: true, mode: 'estimate', running: false, exporting: false, disabled: true },
-    { available: true, mode: 'optimize', running: true, exporting: false, disabled: true },
-    { available: true, mode: 'optimize', running: false, exporting: true, disabled: true },
-    { available: true, mode: 'estimate', running: true, exporting: true, disabled: true },
-    { available: true, mode: 'optimize', running: false, exporting: false, disabled: false },
+    { available: false, running: false, exporting: false, disabled: true },
+    { available: true, running: false, exporting: false, disabled: false },
+    { available: true, running: true, exporting: false, disabled: true },
+    { available: true, running: false, exporting: true, disabled: true },
+    { available: true, running: false, exporting: false, disabled: false },
   ];
 
   for (const state of states) {
     controls.setNestingResultAvailable(state.available);
-    controls.setLastRunMode(state.mode);
     controls.setNestingWorkerRunning(state.running);
     controls.setExporting(state.exporting);
     assert.equal(

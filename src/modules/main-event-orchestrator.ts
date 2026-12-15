@@ -21,7 +21,7 @@ interface ApplicationEventComponents {
 
 interface ApplicationEventHelpers {
   configureCamera(): void;
-  startNestingWorkflow(mode?: 'estimate'): void | Promise<void>;
+  startNestingWorkflow(): void | Promise<void>;
   stopWorker(discard?: boolean): void;
   exportNesting(): void;
 }
@@ -56,11 +56,8 @@ export function setupApplicationEvents({
   const disposeCadUploadHandler = cadUploadCommandsBridge.registerHandler(handleCadFileSelected);
 
   // --- 2. Hệ thống nút điều khiển Nesting & Xuất file ---
-  const handleNestingCommand = (command: 'estimate' | 'optimize' | 'stop' | 'export'): void => {
+  const handleNestingCommand = (command: 'optimize' | 'stop' | 'export'): void => {
     switch (command) {
-      case 'estimate':
-        helpers.startNestingWorkflow('estimate');
-        break;
       case 'optimize':
         helpers.startNestingWorkflow();
         break;

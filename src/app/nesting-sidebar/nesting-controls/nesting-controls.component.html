@@ -2,9 +2,6 @@
   <cad-section-title>Controls</cad-section-title>
   <div class="section-body">
     <div class="action-grid">
-      <cad-control-button id="quickPreviewBtn" [fullWidth]="true"
-        [disabled]="!nestingCommands.ready() || controls.estimateDisabled()"
-        (clicked)="onNestingCommand('estimate')">Quick Preview (1 generation)</cad-control-button>
       <cad-control-button id="optimizeBtn" variant="primary" [fullWidth]="true"
         [disabled]="!nestingCommands.ready() || controls.optimizeDisabled()"
         (clicked)="onNestingCommand('optimize')">Optimize Layout</cad-control-button>

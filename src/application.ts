@@ -7,7 +7,7 @@ import { createApplicationCanvasRuntime } from './modules/application-canvas-run
 import { setupApplicationCommandBindings } from './modules/application-command-bindings';
 import type { NestingConfig } from './store/config-defaults';
 import type { ApplicationDependencies } from './store/application-dependencies';
-import type { ApplicationRuntimeState, NestingRunMode } from './store/application-runtime-state';
+import type { ApplicationRuntimeState } from './store/application-runtime-state';
 
 export type ApplicationDisposer = () => void;
 
@@ -67,7 +67,6 @@ export async function startApplication(
   } = canvasRuntime;
 
   const workerManager = new NestingWorkerManager(state, {
-    getLastRunMode: () => nestingControlsState.lastRunMode(),
     setLastAlgorithm: (algorithm) => nestingRunState.setLastAlgorithm(algorithm),
     setNestingComplete: (complete) => nestingControlsState.setNestingComplete(complete),
     setNestingResultAvailable: (available) =>
@@ -148,8 +147,8 @@ export async function startApplication(
     );
   }
 
-  function startNestingWorkflow(mode: NestingRunMode = 'optimize') {
-    return nestingWorkflowController.start(mode);
+  function startNestingWorkflow() {
+    return nestingWorkflowController.start();
   }
 
   const disposeCommandBindings = setupApplicationCommandBindings({

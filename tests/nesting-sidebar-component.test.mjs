@@ -170,14 +170,12 @@ const partLibraryDependencies = {
 };
 const [
   { NestingSidebarComponent },
-  { SheetDimensionsComponent },
   { NestingAlgorithmSettingsComponent },
   { FileImportComponent },
   { NestingControlsComponent },
 ] = [
   compileComponent('nesting-sidebar/nesting-sidebar.component.ts', {
     ...configFormDependencies,
-    './sheet-dimensions/sheet-dimensions.component': { SheetDimensionsComponent: class {} },
     './algorithm-settings/nesting-algorithm-settings.component': {
       NestingAlgorithmSettingsComponent: class {},
     },
@@ -186,10 +184,6 @@ const [
     './nesting-controls/nesting-controls.component': { NestingControlsComponent: class {} },
     './models/config-field-change': {},
   }),
-  compileComponent(
-    'nesting-sidebar/sheet-dimensions/sheet-dimensions.component.ts',
-    configFormDependencies
-  ),
   compileComponent(
     'nesting-sidebar/algorithm-settings/nesting-algorithm-settings.component.ts',
     configFormDependencies
@@ -218,9 +212,10 @@ function assertJsonEqual(actual, expected) {
   assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected);
 }
 
-test('sidebar contains the four extracted standalone sections', () => {
+test('sidebar contains leather scanning, algorithm, import, and nesting sections', () => {
   const template = readFileSync(new URL('nesting-sidebar/nesting-sidebar.component.html', appUrl), 'utf8');
-  assert.match(template, /<cad-sheet-dimensions/);
+  assert.doesNotMatch(template, /<cad-sheet-dimensions/);
+  assert.match(template, /<cad-leather-sheet\s*\/>/);
   assert.match(template, /<cad-nesting-algorithm-settings/);
   assert.match(template, /<cad-file-import\s*\/>/);
   assert.match(template, /<cad-nesting-controls\s*\/>/);
@@ -228,7 +223,7 @@ test('sidebar contains the four extracted standalone sections', () => {
 
 test('sidebar sections use the shared title component', () => {
   const sectionTemplates = [
-    'nesting-sidebar/sheet-dimensions/sheet-dimensions.component.html',
+    'nesting-sidebar/leather-sheet/leather-sheet.component.html',
     'nesting-sidebar/algorithm-settings/nesting-algorithm-settings.component.html',
     'nesting-sidebar/file-import/file-import.component.html',
     'nesting-sidebar/nesting-controls/nesting-controls.component.html',
@@ -242,15 +237,15 @@ test('sidebar sections use the shared title component', () => {
 
 test('sidebar numeric fields share the reusable numeric input component', () => {
   const templates = [
-    'nesting-sidebar/sheet-dimensions/sheet-dimensions.component.html',
     'nesting-sidebar/algorithm-settings/nesting-algorithm-settings.component.html',
   ].map((fileName) => readFileSync(new URL(fileName, appUrl), 'utf8'));
 
   for (const template of templates) {
     assert.match(template, /<cad-numeric-field/);
   }
-  assert.match(templates[1], /label="Generations"/);
-  assert.match(templates[1], /\[min\]="0"[\s\S]*\[max\]="1"/);
+  assert.match(templates[0], /label="Generations"/);
+  assert.match(templates[0], /label="Part Spacing \(mm\)"/);
+  assert.doesNotMatch(templates[0], /Population Size|Mutation Rate|populationInput|mutationInput/);
 });
 
 test('numeric field emits a number when its input changes', () => {
@@ -284,18 +279,14 @@ test('sidebar applies config change while preserving the other current fields', 
   });
 });
 
-test('sheet dimensions and algorithm fields emit their changed value', () => {
-  const dimensions = new SheetDimensionsComponent();
+test('algorithm fields emit their changed value', () => {
   const algorithm = new NestingAlgorithmSettingsComponent();
   const changes = [];
-  dimensions.configChanged.listeners.push((change) => changes.push(change));
   algorithm.configChanged.listeners.push((change) => changes.push(change));
 
-  dimensions.onConfigChange('sheetWidth', 2.8);
   algorithm.onConfigChange('generations', 90);
 
   assertJsonEqual(changes, [
-    { field: 'sheetWidth', value: 2.8 },
     { field: 'generations', value: 90 },
   ]);
 });
@@ -451,8 +442,8 @@ test('nesting actions use the shared control button component', () => {
     new URL('nesting-sidebar/nesting-controls/nesting-controls.component.html', appUrl),
     'utf8'
   );
-  assert.equal((template.match(/<cad-control-button/g) ?? []).length, 4);
-  assert.match(template, /Quick Preview \(1 generation\)<\/cad-control-button>/);
+  assert.equal((template.match(/<cad-control-button/g) ?? []).length, 3);
+  assert.doesNotMatch(template, /Quick Preview/);
   assert.match(template, /variant="danger"/);
-  assert.match(template, /clicked\)="onNestingCommand\('estimate'\)"/);
+  assert.doesNotMatch(template, /onNestingCommand\('estimate'\)/);
 });

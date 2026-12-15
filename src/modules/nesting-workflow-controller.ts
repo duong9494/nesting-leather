@@ -2,7 +2,6 @@ import { autoRouteNestingAlgorithm } from '../workers/nesting-algorithm-router';
 import type {
   ApplicationRuntimeState,
   NestingDataEntity,
-  NestingRunMode,
 } from '../store/application-runtime-state';
 import type { NestingControlsStateService } from '../store/nesting-controls-state.service';
 import type { NestingRunStateService } from '../store/nesting-run-state.service';
@@ -12,7 +11,7 @@ interface NestingWorkflowControllerDependencies {
   state: ApplicationRuntimeState;
   nestingControlsState: Pick<
     NestingControlsStateService,
-    'lastRunMode' | 'setLastRunMode' | 'setNestingWorkerRunning'
+    'setNestingWorkerRunning'
   >;
   nestingRunState: Pick<NestingRunStateService, 'setLastAlgorithm'>;
   workerManager: {
@@ -54,7 +53,7 @@ export class NestingWorkflowController {
     this.createNestingWorker = createNestingWorker;
   }
 
-  async start(mode: NestingRunMode = 'optimize'): Promise<void> {
+  async start(): Promise<void> {
     const { state, nestingControlsState } = this;
     if (state.worker) return;
 
@@ -68,21 +67,12 @@ export class NestingWorkflowController {
     state.discardWorkerResult = false;
     state.stopRequested = false;
     this.clearNestingResult();
-    nestingControlsState.setLastRunMode(mode);
 
     state.activeRunConfig = {
       ...state.config,
-      GA: {
-        ...state.config.GA,
-        GENERATIONS: mode === 'estimate' ? 1 : state.config.GA.GENERATIONS,
-        POPULATION_SIZE: mode === 'estimate'
-          ? Math.min(state.config.GA.POPULATION_SIZE, 8)
-          : state.config.GA.POPULATION_SIZE,
-      },
+      GA: { ...state.config.GA },
     };
-    this.updateStatus(mode === 'estimate'
-      ? 'Quick preview is running with one generation. Parts that do not fit will remain unplaced.'
-      : 'Leather free-rotation nesting is starting.');
+    this.updateStatus('Leather free-rotation nesting is starting.');
 
     let nestingWorker: Worker;
     try {
@@ -107,8 +97,7 @@ export class NestingWorkflowController {
         (message) => {
           if (state.worker === nestingWorker) this.updateStatus(message);
         },
-        nestingWorker,
-        mode
+        nestingWorker
       );
       if (state.worker === nestingWorker) {
         this.nestingRunState.setLastAlgorithm(selectedAlgorithm);

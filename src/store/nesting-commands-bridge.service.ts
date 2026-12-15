@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 
-export type NestingCommand = 'estimate' | 'optimize' | 'stop' | 'export';
+export type NestingCommand = 'optimize' | 'stop' | 'export';
 
 @Injectable({ providedIn: 'root' })
 export class NestingCommandsBridgeService {

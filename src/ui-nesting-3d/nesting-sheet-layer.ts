@@ -28,6 +28,9 @@ const SHEET_MATERIAL = retainReusableMaterial(new THREE.MeshBasicMaterial({
 const SHEET_OUTLINE_MATERIAL = retainReusableMaterial(
   new THREE.LineBasicMaterial({ color: '#64748b' })
 );
+const SHEET_MASK_OUTLINE_MATERIAL = retainReusableMaterial(
+  new THREE.LineBasicMaterial({ color: '#16a34a' })
+);
 
 function createSheetMaterial(
   widthPX: number,
@@ -72,6 +75,48 @@ function createSheetMaterial(
   });
 }
 
+function createMaskOutlineGeometry(
+  widthPX: number,
+  heightPX: number,
+  mask: Uint8Array
+): THREE.BufferGeometry {
+  const vertices: number[] = [];
+  const leftEdge = -widthPX / 2;
+  const topEdge = heightPX / 2;
+  const addSegment = (x1: number, y1: number, x2: number, y2: number): void => {
+    vertices.push(x1, y1, 0.2, x2, y2, 0.2);
+  };
+
+  for (let y = 0; y < heightPX; y += 1) {
+    for (let x = 0; x < widthPX; x += 1) {
+      const index = y * widthPX + x;
+      if (!mask[index]) continue;
+      const left = leftEdge + x;
+      const right = left + 1;
+      const top = topEdge - y;
+      const bottom = top - 1;
+
+      if (y === 0 || !mask[index - widthPX]) {
+        addSegment(left, top, right, top);
+      }
+      if (x === widthPX - 1 || !mask[index + 1]) {
+        addSegment(right, top, right, bottom);
+      }
+      if (y === heightPX - 1 || !mask[index + widthPX]) {
+        addSegment(right, bottom, left, bottom);
+      }
+      if (x === 0 || !mask[index - 1]) {
+        addSegment(left, bottom, left, top);
+      }
+    }
+  }
+
+  return new THREE.BufferGeometry().setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(vertices, 3)
+  );
+}
+
 function createSheetGroup(
   offsetX: number,
   sheetGeometry: THREE.BufferGeometry,
@@ -85,11 +130,11 @@ function createSheetGroup(
     sheetGeometry,
     material
   ));
-  if (!hasMask) {
-    const outline = new THREE.Line(outlineGeometry, SHEET_OUTLINE_MATERIAL);
-    outline.renderOrder = 1;
-    sheet.add(outline);
-  }
+  const outline = hasMask
+    ? new THREE.LineSegments(outlineGeometry, SHEET_MASK_OUTLINE_MATERIAL)
+    : new THREE.Line(outlineGeometry, SHEET_OUTLINE_MATERIAL);
+  outline.renderOrder = 2;
+  sheet.add(outline);
   return sheet;
 }
 
@@ -139,13 +184,15 @@ export class NestingSheetLayer {
       const sheetGeometry = new THREE.PlaneGeometry(widthPX, heightPX);
       const halfWidth = widthPX / 2;
       const halfHeight = heightPX / 2;
-      const outlineGeometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-halfWidth, -halfHeight, 0.1),
-        new THREE.Vector3(halfWidth, -halfHeight, 0.1),
-        new THREE.Vector3(halfWidth, halfHeight, 0.1),
-        new THREE.Vector3(-halfWidth, halfHeight, 0.1),
-        new THREE.Vector3(-halfWidth, -halfHeight, 0.1),
-      ]);
+      const outlineGeometry = mask
+        ? createMaskOutlineGeometry(widthPX, heightPX, mask)
+        : new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(-halfWidth, -halfHeight, 0.1),
+            new THREE.Vector3(halfWidth, -halfHeight, 0.1),
+            new THREE.Vector3(halfWidth, halfHeight, 0.1),
+            new THREE.Vector3(-halfWidth, halfHeight, 0.1),
+            new THREE.Vector3(-halfWidth, -halfHeight, 0.1),
+          ]);
       for (let index = 0; index < sheetCount; index += 1) {
         this.group.add(createSheetGroup(
           index * (widthPX + gapPX),
@@ -178,7 +225,9 @@ export class NestingSheetLayer {
             ? renderable.material
             : [renderable.material];
           if (materials.every((material) =>
-            material === SHEET_MATERIAL || material === SHEET_OUTLINE_MATERIAL
+            material === SHEET_MATERIAL ||
+            material === SHEET_OUTLINE_MATERIAL ||
+            material === SHEET_MASK_OUTLINE_MATERIAL
           )) {
             renderable.material = null;
           }

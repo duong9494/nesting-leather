@@ -33,7 +33,6 @@ type NestingWorkerRequest =
     baseParts: NestingPart[];
     configProps: AppNestingConfig;
     algorithm: string;
-    mode?: string;
     singleSheetOnly?: boolean;
   }
   | { type: string };
@@ -202,7 +201,6 @@ workerScope.onmessage = async ({ data }) => {
       baseParts,
       configProps,
       algorithm,
-      mode = 'optimize',
       singleSheetOnly = false,
     } = data as Extract<NestingWorkerRequest, { type: 'start' }>;
     const nestingStartedAt = performance.now();
@@ -311,11 +309,9 @@ workerScope.onmessage = async ({ data }) => {
 
     workerScope.postMessage({
       type: 'complete',
-      mode,
       algorithm,
       singleSheetOnly,
       configProps: null,
-      estimateFallback: null,
       result: workerResult,
     });
   } catch (error) {

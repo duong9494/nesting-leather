@@ -3116,3 +3116,8 @@ zone.js@~0.14.10:
   version "0.14.10"
   resolved "https://registry.npmjs.org/zone.js/-/zone.js-0.14.10.tgz"
   integrity sha512-YGAhaO7J5ywOXW6InXNlLmfU194F8lVgu7bRntUF3TiG8Y3nBK0x1UJJuHUP/e8IyihkjCYqhCScpSwnlaSRkQ==
+
+"@techstark/opencv-js@^4.9.0-release.3":
+  version "4.9.0-release.3"
+  resolved "https://registry.npmjs.org/@techstark/opencv-js/-/opencv-js-4.9.0-release.3.tgz"
+  integrity sha512-y+KoLLlkXVUHWozYlN1vmMD9TQMPJObqml5nPA5vPWgHtOgm8q5O74UtzM23eayidvmeFX6tF5e2gDdyxcpy3Q==

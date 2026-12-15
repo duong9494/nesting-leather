@@ -41,7 +41,6 @@ async function createRouterHarness() {
 
   return {
     async route({
-      mode = 'optimize',
       sheetMask = new Uint8Array(4).fill(1),
       omitSheetMask = false,
       config = {},
@@ -62,8 +61,7 @@ async function createRouterHarness() {
         [{ uid: 'part' }],
         configProps,
         (message) => statuses.push(message),
-        { postMessage: (message) => workerMessages.push(message) },
-        mode
+        { postMessage: (message) => workerMessages.push(message) }
       );
       return { algorithm, message: workerMessages[0], status: statuses[0] };
     },
@@ -134,13 +132,13 @@ test('routing rejects a high-resolution mask with invalid dimensions', async () 
   );
 });
 
-test('quick preview keeps the leather engine and applies a bounded generation budget', async () => {
+test('routing preserves the configured GA budget', async () => {
   const harness = await createRouterHarness();
-  const result = await harness.route({ mode: 'estimate' });
+  const result = await harness.route();
 
   assert.equal(result.algorithm, 'runLeatherFreeRotationNesting');
-  assert.equal(result.message.configProps.GA.GENERATIONS, 1);
-  assert.equal(result.message.configProps.GA.POPULATION_SIZE, 5);
+  assert.equal(result.message.configProps.GA.GENERATIONS, 12);
+  assert.equal(result.message.configProps.GA.POPULATION_SIZE, 40);
   assert.equal(result.message.configProps.sheetMask.length, 4);
 });
 

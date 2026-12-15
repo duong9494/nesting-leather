@@ -3,18 +3,94 @@
   <div class="section-body leather-sheet-body">
     @if (configState.config().sheetMask) {
       <p class="leather-status" role="status">
-        Mobile leather boundary is active. Nesting is calibrated by the configured px/mm scale.
+        Leather boundary is active and calibrated to the scanned hide dimensions.
       </p>
     } @else if (configState.config().sheetMaskSource) {
       <p class="leather-status" role="status">
-        Mobile boundary data is available but has not been rasterized for nesting.
+        Leather boundary data is available but has not been rasterized for nesting.
       </p>
     } @else {
       <p class="leather-help">
-        Waiting for the leather boundary mask from mobile. Photo capture and contour detection
-        are handled outside this web application.
+        Capture or select a photo. OpenCV runs locally in your browser; the image is not uploaded.
       </p>
     }
+
+    <label class="leather-field">
+      Leather photo
+      <input type="file" accept="image/*" capture="environment"
+        [disabled]="scanning" (change)="onImageSelected($event)" />
+    </label>
+
+    <label class="leather-field">
+      Calibration reference
+      <select [value]="referenceMode" [disabled]="scanning"
+        (change)="setReferenceMode($event)">
+        <option value="corner-markers">Four ArUco corner tags</option>
+        <option value="a4">Single A4 sheet (210 × 297 mm)</option>
+      </select>
+    </label>
+
+    @if (referenceMode === 'corner-markers') {
+      <p class="leather-help">
+        Keep all four ArUco tags visible at the corners of a flat scan area. Detection uses outer
+        border centers, not marker IDs. Enter the measured center spacing (defaults: 1000 × 700 mm).
+        Camera distortion can affect measurement accuracy.
+      </p>
+      <div class="leather-measurements">
+        <label class="leather-field">
+          Marker-center spacing width (mm)
+          <input type="number" min="1" step="1" [value]="referenceWidthMM"
+            [disabled]="scanning" (input)="setReferenceDimension('width', $event)" />
+        </label>
+        <label class="leather-field">
+          Marker-center spacing height (mm)
+          <input type="number" min="1" step="1" [value]="referenceHeightMM"
+            [disabled]="scanning" (input)="setReferenceDimension('height', $event)" />
+        </label>
+      </div>
+    } @else {
+      <p class="leather-help">
+        Keep one complete A4 sheet flat beside or on the hide, with all four corners in frame.
+        The app uses its standard 210 × 297 mm size; no measurement is needed. Camera distortion
+        and height differences can affect accuracy.
+      </p>
+    }
+
+    <label class="leather-field">
+      Leather tone
+      <select [value]="foregroundPolarity" [disabled]="scanning"
+        (change)="setForegroundPolarity($event)">
+        <option value="dark">Darker than the background</option>
+        <option value="light">Lighter than the background</option>
+      </select>
+    </label>
+
+    @if (selectedFile) {
+      <p class="leather-help">Selected: {{ selectedFile.name }}</p>
+    }
+
+    <button class="leather-action-button" type="button"
+      [disabled]="!selectedFile || scanning"
+      (click)="scanLeather()">
+      {{ scanning ? 'Processing image…' : 'Detect leather outline' }}
+    </button>
+
+    @if (previewUrl && scanOutput) {
+      <div class="leather-preview">
+        <img [src]="previewUrl" alt="Perspective-corrected leather photo with detected outline" />
+        <p class="leather-help">
+          {{ scanOutput.widthMM | number:'1.0-1' }} ×
+          {{ scanOutput.heightMM | number:'1.0-1' }} mm ·
+          {{ scanOutput.areaMM2 | number:'1.0-0' }} mm²
+        </p>
+      </div>
+      <button class="leather-action-button" type="button"
+        [disabled]="!configFormService.ready()"
+        (click)="applyDetectedBoundary()">
+        Apply scanned boundary
+      </button>
+    }
+
     @if (status) {
       <p class="leather-status" role="status">{{ status }}</p>
     }
@@ -22,7 +98,7 @@
       <button class="clear-leather-button" type="button"
         [disabled]="!configFormService.ready()"
         (click)="clearLeather()">
-        Remove mobile boundary and use rectangular sheet
+        Remove leather boundary and use rectangular sheet
       </button>
     }
   </div>

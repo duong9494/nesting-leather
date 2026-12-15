@@ -8,6 +8,8 @@ interface CanvasCommandControllerDependencies {
   configureCamera(): void;
   resizeCanvas(): void;
   focusNestingPiece(code: string): void;
+  clearNestingResult(): void;
+  restartNestingAfterInputChange(message: string): void;
 }
 
 export function setupCanvasCommandHandler({
@@ -15,11 +17,20 @@ export function setupCanvasCommandHandler({
   configureCamera,
   resizeCanvas,
   focusNestingPiece,
+  clearNestingResult,
+  restartNestingAfterInputChange,
 }: CanvasCommandControllerDependencies): () => void {
   return canvasCommandsBridge.registerHandler((command: CanvasCommand) => {
     switch (command.type) {
       case 'fit-sheet':
         configureCamera();
+        break;
+      case 'refresh-sheet':
+        clearNestingResult();
+        configureCamera();
+        restartNestingAfterInputChange(
+          'Nesting sheet updated. Click Optimize to start nesting.'
+        );
         break;
       case 'resize':
         resizeCanvas();

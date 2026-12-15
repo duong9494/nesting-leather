@@ -91,14 +91,14 @@ test('CAD upload imports parts and updates nesting status', async () => {
   assert.equal(harness.configureCount(), 1);
 });
 
-test('nesting commands dispatch preview, optimize, stop, and export actions', async () => {
+test('nesting commands dispatch optimize, stop, and export actions', async () => {
   const harness = await createHarness();
 
-  for (const command of ['estimate', 'optimize', 'stop', 'export']) {
+  for (const command of ['optimize', 'stop', 'export']) {
     harness.handlers.nesting(command);
   }
 
-  assert.deepEqual(harness.nestingWorkflowCalls, [['estimate'], []]);
+  assert.deepEqual(harness.nestingWorkflowCalls, [[]]);
   harness.dispose();
   assert.equal(harness.handlers.cad, null);
   assert.equal(harness.handlers.nesting, null);

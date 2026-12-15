@@ -47,7 +47,6 @@ async function createHarness() {
   };
   const events = [];
   const callbacks = {
-    getLastRunMode: () => 'estimate',
     setLastAlgorithm: (algorithm) => events.push(['algorithm', algorithm]),
     setNestingComplete: (complete) => events.push(['complete', complete]),
     setNestingResultAvailable: (available) => events.push(['available', available]),
@@ -72,7 +71,7 @@ async function createHarness() {
   return { events, manager, state, worker };
 }
 
-test('completed preview stores placements and reports nesting progress without machine output', async () => {
+test('completed nesting stores placements and reports progress without machine output', async () => {
   const harness = await createHarness();
   const parts = [
     { uid: 'p1', x: 10, y: 20, rotation: 90 },
@@ -82,10 +81,8 @@ test('completed preview stores placements and reports nesting progress without m
   harness.worker.onmessage({
     data: {
       type: 'complete',
-      mode: 'estimate',
       algorithm: 'runLeatherFreeRotationNesting',
       singleSheetOnly: true,
-      estimateFallback: { reason: 'Used safe fallback layout.' },
       result: { parts, sheetCount: 1, unplacedParts: 1, nestingTimeMs: 2500 },
     },
   });
@@ -96,7 +93,8 @@ test('completed preview stores placements and reports nesting progress without m
   assert.notEqual(harness.state.placedParts[0], parts[0]);
   assert.equal(harness.state.activeRunConfig, null);
   const status = harness.events.find(([type]) => type === 'status')?.[1];
-  assert.match(status, /QUICK PREVIEW COMPLETE/);
+  assert.match(status, /NESTING COMPLETE/);
+  assert.doesNotMatch(status, /Quick Preview/);
   assert.match(status, /Placed: 2\/2 parts/);
   assert.match(status, /Sheets used: 1 · 1 unplaced/);
   assert.match(status, /Runtime: 2\.50 s/);

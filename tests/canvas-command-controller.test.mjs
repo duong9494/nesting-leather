@@ -42,19 +42,25 @@ async function createHarness() {
     configureCamera: () => events.push(['fit-sheet']),
     resizeCanvas: () => events.push(['resize']),
     focusNestingPiece: (code) => events.push(['select-piece', code]),
+    clearNestingResult: () => events.push(['clear-result']),
+    restartNestingAfterInputChange: (message) => events.push(['restart', message]),
   });
   return { canvasCommandsBridge, dispose, events };
 }
 
-test('canvas commands map to camera fit, resize, and piece focus actions', async () => {
+test('canvas commands map to sheet refresh, camera fit, resize, and piece focus actions', async () => {
   const harness = await createHarness();
 
   harness.canvasCommandsBridge.dispatch({ type: 'fit-sheet' });
+  harness.canvasCommandsBridge.dispatch({ type: 'refresh-sheet' });
   harness.canvasCommandsBridge.dispatch({ type: 'resize' });
   harness.canvasCommandsBridge.dispatch({ type: 'select-piece', code: 'P3' });
 
   assert.deepEqual(harness.events, [
     ['fit-sheet'],
+    ['clear-result'],
+    ['fit-sheet'],
+    ['restart', 'Nesting sheet updated. Click Optimize to start nesting.'],
     ['resize'],
     ['select-piece', 'P3'],
   ]);

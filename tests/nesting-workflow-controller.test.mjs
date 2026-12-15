@@ -55,9 +55,6 @@ async function createWorkflowHarness({ activeCount = 40 } = {}) {
     stopRequested: false,
   };
   const nestingControlsState = {
-    mode: 'optimize',
-    setLastRunMode(value) { this.mode = value; },
-    lastRunMode() { return this.mode; },
     setNestingWorkerRunning() {},
   };
   const statuses = [];
@@ -74,21 +71,14 @@ async function createWorkflowHarness({ activeCount = 40 } = {}) {
   return { controller, nestingControlsState, routeCalls, runState, state, statuses };
 }
 
-test('quick preview uses one generation and the leather free-rotation algorithm', async () => {
+test('optimization preserves configured GA values and uses leather free-rotation nesting', async () => {
   const harness = await createWorkflowHarness();
 
-  await harness.controller.start('estimate');
-  assert.equal(harness.state.activeRunConfig.GA.GENERATIONS, 1);
-  assert.equal(harness.state.activeRunConfig.GA.POPULATION_SIZE, 8);
-  assert.match(harness.statuses[0], /Quick preview/);
-  assert.equal(harness.routeCalls[0][4], 'estimate');
-  assert.equal(harness.runState.lastAlgorithm(), 'runLeatherFreeRotationNesting');
-
-  harness.state.worker = null;
-  await harness.controller.start('optimize');
-
-  assert.equal(harness.routeCalls.length, 2);
-  assert.equal(harness.routeCalls[1][4], 'optimize');
+  await harness.controller.start();
+  assert.equal(harness.state.activeRunConfig.GA.GENERATIONS, 16);
+  assert.equal(harness.state.activeRunConfig.GA.POPULATION_SIZE, 64);
+  assert.match(harness.statuses[0], /nesting is starting/);
+  assert.equal(harness.routeCalls[0].length, 4);
   assert.equal(harness.runState.lastAlgorithm(), 'runLeatherFreeRotationNesting');
 });
 

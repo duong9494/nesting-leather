@@ -244,6 +244,74 @@
   color: #556b2f;
 }
 
+.leather-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 9px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.leather-field input,
+.leather-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+}
+
+.leather-field input[type="file"] {
+  padding: 6px;
+  font-size: 10px;
+}
+
+.leather-measurements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.leather-preview {
+  margin-top: 10px;
+}
+
+.leather-preview img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  background: #f8fafc;
+}
+
+.leather-action-button {
+  width: 100%;
+  margin-top: 9px;
+  padding: 8px;
+  border: 1px solid #556b2f;
+  border-radius: 5px;
+  background: #556b2f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.leather-action-button:disabled {
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
 .clear-leather-button {
   width: 100%;
   margin-top: 8px;

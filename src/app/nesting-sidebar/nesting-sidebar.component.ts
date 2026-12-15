@@ -6,7 +6,6 @@ import {
   type ConfigFormField,
 } from '../../store/config-form-commands-bridge.service';
 import type { ConfigFieldChange } from './models/config-field-change';
-import { SheetDimensionsComponent } from './sheet-dimensions/sheet-dimensions.component';
 import { NestingAlgorithmSettingsComponent } from './algorithm-settings/nesting-algorithm-settings.component';
 import { FileImportComponent } from './file-import/file-import.component';
 import { NestingControlsComponent } from './nesting-controls/nesting-controls.component';
@@ -18,7 +17,6 @@ import { LeatherSheetComponent } from './leather-sheet/leather-sheet.component';
   templateUrl: './nesting-sidebar.component.html',
   styleUrl: './nesting-sidebar-sections.css',
   imports: [
-    SheetDimensionsComponent,
     NestingAlgorithmSettingsComponent,
     FileImportComponent,
     LeatherSheetComponent,

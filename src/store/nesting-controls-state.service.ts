@@ -4,18 +4,15 @@ import { computed, Injectable, signal } from '@angular/core';
 export class NestingControlsStateService {
   private readonly hasNestingResult = signal(false);
   private readonly nestingWorkerRunning = signal(false);
-  readonly lastRunMode = signal<'optimize' | 'estimate'>('optimize');
   readonly exporting = signal(false);
   readonly nestingComplete = signal(false);
   readonly runControlsDisabled = computed(() => this.nestingWorkerRunning());
   readonly optimizeDisabled = this.runControlsDisabled;
-  readonly estimateDisabled = this.runControlsDisabled;
   readonly stopDisabled = computed(() => !this.nestingWorkerRunning());
   readonly exportDisabled = computed(() =>
     !this.hasNestingResult() ||
     this.nestingWorkerRunning() ||
-    this.exporting() ||
-    this.lastRunMode() === 'estimate'
+    this.exporting()
   );
 
   setExporting(exporting: boolean): void {
@@ -28,10 +25,6 @@ export class NestingControlsStateService {
 
   setNestingWorkerRunning(running: boolean): void {
     this.nestingWorkerRunning.set(running);
-  }
-
-  setLastRunMode(mode: 'optimize' | 'estimate'): void {
-    this.lastRunMode.set(mode);
   }
 
   setNestingComplete(complete: boolean): void {

@@ -56,7 +56,6 @@ async function createHarness() {
     config: { config: () => ({}), setConfig() {} },
     status: { setNestingMessage() {} },
     nestingControls: {
-      lastRunMode: () => 'optimize',
       setNestingComplete() {},
       setNestingResultAvailable() {},
       setNestingWorkerRunning() {},

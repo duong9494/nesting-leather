@@ -97,7 +97,7 @@ test('sheet layer rebuilds sheet geometry and returns camera alignment', () => {
   assert.equal(disposedGroups.length, 4);
 });
 
-test('sheet layer renders a mobile-provided hide mask without the rectangular sheet outline', () => {
+test('sheet layer renders the supplied mask and its true outer contour', () => {
   const scene = new THREE.Scene();
   const renderer = {};
   const layer = new moduleExports.NestingSheetLayer(scene, renderer);
@@ -109,11 +109,22 @@ test('sheet layer renders a mobile-provided hide mask without the rectangular sh
   layer.update(3, 2, 3, 0, mask);
 
   const sheet = layer.group.children[0];
-  assert.equal(sheet.children.length, 1);
+  assert.equal(sheet.children.length, 2);
   const material = sheet.children[0].material;
   assert(material.map instanceof THREE.DataTexture);
   assert.equal(material.transparent, true);
   assert(layer.group.children.every((group) => group.children[0].material === material));
+  const outline = sheet.children[1];
+  assert(outline instanceof THREE.LineSegments);
+  assert.equal(outline.material.color.getHexString(), '16a34a');
+  const positions = outline.geometry.attributes.position;
+  assert(positions.count > 0);
+  assert.equal(positions.count % 2, 0);
+  for (let index = 0; index < positions.count; index += 1) {
+    assert(positions.getX(index) >= -1.5 && positions.getX(index) <= 1.5);
+    assert(positions.getY(index) >= -1 && positions.getY(index) <= 1);
+    assert(Math.abs(positions.getZ(index) - 0.2) < 1e-6);
+  }
   const pixels = material.map.image.data;
   assert.equal(pixels[3], 255);
   assert.equal(pixels[11], 0);

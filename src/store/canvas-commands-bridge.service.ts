@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 
 export type CanvasCommand =
   | { type: 'fit-sheet' }
+  | { type: 'refresh-sheet' }
   | { type: 'resize' }
   | { type: 'select-piece'; code: string };
 

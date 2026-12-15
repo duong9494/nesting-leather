@@ -1,8 +1,6 @@
 import type { NestingConfig } from './config-defaults';
 import type { NestingPiece } from './part-library-state.service';
 
-export type NestingRunMode = 'optimize' | 'estimate';
-
 export interface NestingDataEntity {
   vertices?: unknown;
 }

@@ -1,8 +1,5 @@
 import type { NestingConfig } from '../store/config-defaults';
-import type {
-  NestingDataEntity,
-  NestingRunMode,
-} from '../store/application-runtime-state';
+import type { NestingDataEntity } from '../store/application-runtime-state';
 import {
   LEATHER_EDGE_CLEARANCE_MM,
   LEATHER_FREE_ROTATION_ANGLES,
@@ -16,8 +13,7 @@ export async function autoRouteNestingAlgorithm(
   parts: NestingDataEntity[],
   config: NestingConfig,
   setStatus: (message: string) => void,
-  worker: Pick<Worker, 'postMessage'> | null,
-  mode: NestingRunMode = 'optimize'
+  worker: Pick<Worker, 'postMessage'> | null
 ): Promise<string> {
   if (!worker) {
     throw new Error('Nesting Worker instance is required to initiate calculations.');
@@ -41,16 +37,6 @@ export async function autoRouteNestingAlgorithm(
     throw new RangeError('The supplied high-resolution leather mask dimensions are invalid.');
   }
   const hasLeatherMask = Boolean(config.sheetMask || config.sheetMaskSource);
-  const runConfig = mode === 'estimate'
-    ? {
-        ...config,
-        GA: {
-          ...config.GA,
-          GENERATIONS: 1,
-          POPULATION_SIZE: Math.min(config.GA.POPULATION_SIZE || 5, 5),
-        },
-      }
-    : config;
   const algorithm = hasLeatherMask
     ? LEATHER_NESTING_ALGORITHM
     : GRID_COLLISION_NESTING_ALGORITHM;
@@ -69,9 +55,8 @@ export async function autoRouteNestingAlgorithm(
   worker.postMessage({
     type: 'start',
     algorithm,
-    mode,
     baseParts: parts,
-    configProps: runConfig,
+    configProps: config,
     singleSheetOnly: true,
   });
   return algorithm;

@@ -1,5 +1,5 @@
 import { buildPlacedPartsSnapshot } from '../utils/placed-part-utils';
-import type { ApplicationRuntimeState, NestingRunMode } from '../store/application-runtime-state';
+import type { ApplicationRuntimeState } from '../store/application-runtime-state';
 import type { NestingConfig } from '../store/config-defaults';
 
 interface NestingCanvasView {
@@ -22,10 +22,8 @@ interface NestingWorkerMessage {
   bestParts?: Array<{ x?: number; y?: number; rotation?: number; [key: string]: unknown }>;
   parts?: Array<{ x?: number; y?: number; rotation?: number; [key: string]: unknown }>;
   rotationAngles?: number[];
-  mode?: NestingRunMode;
   algorithm?: string;
   singleSheetOnly?: boolean;
-  estimateFallback?: { reason: string } | null;
   configProps?: NestingConfig | null;
   result?: NestingWorkerResult;
 }
@@ -44,7 +42,6 @@ function formatRotationProgress(angles: number[] | undefined): string {
 }
 
 interface NestingWorkerManagerCallbacks {
-  getLastRunMode(): NestingRunMode;
   setLastAlgorithm(algorithm: string): void;
   setNestingComplete(complete: boolean): void;
   setNestingResultAvailable(available: boolean): void;
@@ -81,12 +78,9 @@ export class NestingWorkerManager {
         this.state.placedParts = buildPlacedPartsSnapshot(bestParts);
         this.callbacks.setNestingResultAvailable(this.state.placedParts.length > 0);
         this.callbacks.renderScene();
-        const progressLabel = this.callbacks.getLastRunMode() === 'estimate'
-          ? 'Quick preview — Leather free rotation'
-          : 'Leather free-rotation nesting';
         const rotationProgress = formatRotationProgress(data.rotationAngles);
         this.callbacks.updateStatus(
-          `${progressLabel} — Gen: ${data.generation} | Best at: ${data.bestGen || 1}${rotationProgress}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts`
+          `Leather free-rotation nesting — Gen: ${data.generation} | Best at: ${data.bestGen || 1}${rotationProgress}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts`
         );
         return;
       }
@@ -113,7 +107,6 @@ export class NestingWorkerManager {
       this.finishWorker(worker);
 
       const result = data.result || {};
-      const runMode = data.mode === 'estimate' ? 'estimate' : 'optimize';
       if (typeof data.algorithm === 'string') {
         this.callbacks.setLastAlgorithm(data.algorithm);
       }
@@ -125,9 +118,6 @@ export class NestingWorkerManager {
         };
         this.callbacks.applyWorkerSheetConfig?.(data.configProps);
       }
-      const completionFallbackStatus = data.estimateFallback
-        ? `\n🧩 ${data.estimateFallback.reason}`
-        : '';
       this.callbacks.setNestingComplete(true);
       this.state.placedParts = buildPlacedPartsSnapshot(result.parts || []);
       this.callbacks.setNestingResultAvailable(this.state.placedParts.length > 0);
@@ -140,17 +130,15 @@ export class NestingWorkerManager {
       this.callbacks.refreshScene();
 
       const nestingTimeMs = Number(result.nestingTimeMs);
-      const completionLabel = runMode === 'estimate'
-        ? 'QUICK PREVIEW COMPLETE'
-        : this.state.placedParts.length === activeEntitiesCount
-          ? 'NESTING COMPLETE'
-          : 'NESTING PARTIAL';
+      const completionLabel = this.state.placedParts.length === activeEntitiesCount
+        ? 'NESTING COMPLETE'
+        : 'NESTING PARTIAL';
       const runtimeStatus = Number.isFinite(nestingTimeMs)
         ? `\nRuntime: ${(nestingTimeMs / 1000).toFixed(2)} s.`
         : '';
       this.callbacks.updateStatus(this.state.placedParts.length > 0
-        ? `${completionLabel}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts\nSheets used: ${sheetCount}${unplacedParts > 0 ? ` · ${unplacedParts} unplaced` : ''}${runtimeStatus}${singleSheetStatus}${completionFallbackStatus}`
-        : `Nesting finished with no parts placed.${runtimeStatus}${completionFallbackStatus}`);
+        ? `${completionLabel}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts\nSheets used: ${sheetCount}${unplacedParts > 0 ? ` · ${unplacedParts} unplaced` : ''}${runtimeStatus}${singleSheetStatus}`
+        : `Nesting finished with no parts placed.${runtimeStatus}`);
       this.state.activeRunConfig = null;
     };
 

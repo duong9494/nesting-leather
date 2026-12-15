@@ -33,6 +33,8 @@ export function setupApplicationCommandBindings({
     configureCamera,
     resizeCanvas,
     focusNestingPiece,
+    clearNestingResult,
+    restartNestingAfterInputChange,
   });
   const disposePartLibraryCommands = setupPartLibraryCommandHandler({
     partLibraryCommandsBridge,

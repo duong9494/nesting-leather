@@ -22,6 +22,16 @@
                 "glob": "**/*",
                 "input": "public",
                 "output": ""
+              },
+              {
+                "glob": "opencv.js",
+                "input": "node_modules/@techstark/opencv-js/dist",
+                "output": "assets/opencv"
+              },
+              {
+                "glob": "LICENSE",
+                "input": "node_modules/@techstark/opencv-js",
+                "output": "assets/opencv"
               }
             ],
             "loader": {
