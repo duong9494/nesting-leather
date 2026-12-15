@@ -267,15 +267,19 @@ function findColorSwatchReference(
     const hue = hsv.data[sampleOffset];
     const saturation = hsv.data[sampleOffset + 1];
     const value = hsv.data[sampleOffset + 2];
-    if (saturation < 45 || value < 30) {
-      throw new Error('The selected point is not a clearly colored part of the 15 × 15 cm reference.');
+    if (value < 20) {
+      throw new Error('The selected point is too dark to sample. Click inside the 15 × 15 cm reference.');
     }
 
     const hueTolerance = 12;
-    const lowerSaturation = Math.max(35, saturation - 70);
-    const upperSaturation = Math.min(255, saturation + 70);
-    const lowerValue = Math.max(25, value - 80);
-    const upperValue = Math.min(255, value + 80);
+    const neutralSample = saturation < 45;
+    const lowerSaturation = neutralSample ? 0 : Math.max(35, saturation - 70);
+    const upperSaturation = neutralSample
+      ? Math.min(110, saturation + 65)
+      : Math.min(255, saturation + 70);
+    const valueTolerance = neutralSample ? 35 : 80;
+    const lowerValue = Math.max(0, value - valueTolerance);
+    const upperValue = Math.min(255, value + valueTolerance);
     const lowHue = hue - hueTolerance;
     const highHue = hue + hueTolerance;
     const applyHueRange = (minimumHue: number, maximumHue: number, output: Mat): void => {
@@ -283,7 +287,9 @@ function findColorSwatchReference(
       upperBound.setTo(new cv.Scalar(maximumHue, upperSaturation, upperValue, 0));
       cv.inRange(hsv, lowerBound, upperBound, output);
     };
-    if (lowHue < 0) {
+    if (neutralSample) {
+      applyHueRange(0, 179, threshold);
+    } else if (lowHue < 0) {
       applyHueRange(0, highHue, threshold);
       applyHueRange(180 + lowHue, 179, hueWrap);
       cv.bitwise_or(threshold, hueWrap, threshold);

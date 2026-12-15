@@ -157,6 +157,32 @@ function createSyntheticColorReferenceImage(swatchColor = [20, 190, 55]) {
   return { pixels, width, height };
 }
 
+function createSyntheticNeutralReferenceImage() {
+  const width = 500;
+  const height = 700;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4;
+      const inHide = x >= 30 && x < 470 && y >= 20 && y < 680;
+      const shade = inHide ? 35 : 170;
+      pixels[offset] = inHide ? shade : shade + 12;
+      pixels[offset + 1] = shade;
+      pixels[offset + 2] = inHide ? shade : shade - 12;
+      pixels[offset + 3] = 255;
+    }
+  }
+  for (let y = 260; y < 360; y += 1) {
+    for (let x = 200; x < 300; x += 1) {
+      const offset = (y * width + x) * 4;
+      pixels[offset] = 245;
+      pixels[offset + 1] = 245;
+      pixels[offset + 2] = 245;
+    }
+  }
+  return { pixels, width, height };
+}
+
 test('OpenCV detects ArUco outer borders despite internal code cells', () => {
   const image = createSyntheticHideImage();
   const result = processLeatherImage(
@@ -220,6 +246,26 @@ test('OpenCV color threshold handles a reference whose hue wraps around zero', (
   );
 
   assert.equal(result.referenceMode, 'color-swatch');
+  assert.ok(result.areaMM2 > 0);
+});
+
+test('OpenCV calibrates from a neutral white square inside a dark leather hide', () => {
+  const image = createSyntheticNeutralReferenceImage();
+  const result = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    {
+      referenceMode: 'color-swatch',
+      samplePoint: { x: 0.5, y: 0.44 },
+      foregroundPolarity: 'dark',
+    }
+  );
+
+  assert.equal(result.referenceMode, 'color-swatch');
+  assert.ok(result.widthMM > 600 && result.widthMM < 750);
+  assert.ok(result.heightMM > 900 && result.heightMM < 1100);
   assert.ok(result.areaMM2 > 0);
 });
 
