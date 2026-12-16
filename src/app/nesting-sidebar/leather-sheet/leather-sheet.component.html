@@ -76,7 +76,6 @@
       <select [value]="referenceMode" [disabled]="scanning || !!cameraStream"
         (change)="setReferenceMode($event)">
         <option value="corner-markers">Four ArUco corner tags</option>
-        <option value="a4">Single A4 sheet (210 × 297 mm)</option>
         <option value="square-reference">Square reference (15 × 15 cm)</option>
       </select>
     </label>
@@ -99,12 +98,6 @@
             [disabled]="scanning" (input)="setReferenceDimension('height', $event)" />
         </label>
       </div>
-    } @else if (referenceMode === 'a4') {
-      <p class="leather-help">
-        Keep one complete A4 sheet flat beside or on the hide, with all four corners in frame.
-        The app uses its standard 210 × 297 mm size; no measurement is needed. Camera distortion
-        and height differences can affect accuracy.
-      </p>
     } @else {
       <p class="leather-help">
         Keep the full 15 × 15 cm square reference visible and flat in the same plane as the hide.

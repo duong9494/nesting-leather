@@ -177,6 +177,14 @@ test('leather scanner defaults the fixed ArUco frame to 1000 × 700 mm', () => {
   assert.equal(component.referenceHeightMM, 700);
 });
 
+test('leather panel ignores the removed A4 calibration option', () => {
+  const component = new context.exports.LeatherSheetComponent();
+
+  component.setReferenceMode({ target: { value: 'a4' } });
+
+  assert.equal(component.referenceMode, 'corner-markers');
+});
+
 test('camera stream is requested and stopped when the camera is closed', async () => {
   const component = new context.exports.LeatherSheetComponent();
   let constraints;

@@ -41,7 +41,7 @@ export class LeatherSheetComponent implements OnDestroy {
   cameraDevices: MediaDeviceInfo[] = [];
   selectedCameraId = '';
   cameraAlignment: LeatherCameraAlignment | null = null;
-  referenceMode: Exclude<LeatherReferenceMode, 'color-swatch'> = 'corner-markers';
+  referenceMode: Exclude<LeatherReferenceMode, 'a4' | 'color-swatch'> = 'corner-markers';
   foregroundPolarity: LeatherForegroundPolarity = 'dark';
   referenceWidthMM = 1000;
   referenceHeightMM = 700;
@@ -267,8 +267,7 @@ export class LeatherSheetComponent implements OnDestroy {
 
   setReferenceMode(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
-    if (value === 'corner-markers' || value === 'a4' ||
-        value === 'square-reference') {
+    if (value === 'corner-markers' || value === 'square-reference') {
       this.referenceMode = value;
       this.scanOutput = null;
     }
@@ -299,12 +298,7 @@ export class LeatherSheetComponent implements OnDestroy {
       return;
     }
     let options: LeatherScanOptions;
-    if (this.referenceMode === 'a4') {
-      options = {
-        referenceMode: 'a4',
-        foregroundPolarity: this.foregroundPolarity,
-      };
-    } else if (this.referenceMode === 'square-reference') {
+    if (this.referenceMode === 'square-reference') {
       options = {
         referenceMode: 'square-reference',
         foregroundPolarity: this.foregroundPolarity,
