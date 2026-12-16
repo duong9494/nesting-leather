@@ -1,10 +1,14 @@
 import type { CV, Mat, MatVector } from '@techstark/opencv-js';
 
-export type LeatherReferenceMode = 'corner-markers' | 'a4' | 'color-swatch';
+export type LeatherReferenceMode =
+  | 'corner-markers'
+  | 'a4'
+  | 'square-reference'
+  | 'color-swatch';
 export type LeatherForegroundPolarity = 'dark' | 'light';
-export const COLOR_SWATCH_SIZE_MM = 150;
+export const SQUARE_REFERENCE_SIZE_MM = 150;
 
-export interface LeatherColorSamplePoint {
+interface LeatherColorSamplePoint {
   x: number;
   y: number;
 }
@@ -22,6 +26,7 @@ export type LeatherScanOptions = LeatherScanOptionsBase & (
   | {
       referenceMode: 'a4';
     }
+  | { referenceMode: 'square-reference' }
   | {
       referenceMode: 'color-swatch';
       samplePoint: LeatherColorSamplePoint;
@@ -34,7 +39,7 @@ export interface LeatherScanOutput {
   maskHeight: number;
   widthMM: number;
   heightMM: number;
-  pixelsPerMM: number;
+  pixelsPerMM?: number;
   areaMM2: number;
   previewPixels: Uint8ClampedArray;
   previewWidth: number;
@@ -350,7 +355,7 @@ function findA4Reference(
   sourceHeight: number
 ): Point[] | null {
   const imageArea = sourceWidth * sourceHeight;
-  const candidates: Array<{ area: number; corners: Point[] }> = [];
+  const candidates: Array<{ area: number; corners: Point[]; aspectRatio: number }> = [];
   for (let index = 0; index < contours.size(); index += 1) {
     const contour = contours.get(index);
     try {
@@ -369,14 +374,21 @@ function findA4Reference(
       ) / 2;
       if (horizontal <= 0 || vertical <= 0) continue;
       const aspectRatio = Math.max(horizontal, vertical) / Math.min(horizontal, vertical);
-      if (aspectRatio < 1.25 || aspectRatio > 1.55) continue;
-      candidates.push({ area, corners });
+      if (aspectRatio < 1.1 || aspectRatio > 1.85) continue;
+      candidates.push({ area, corners, aspectRatio });
     } finally {
       contour.delete();
     }
   }
 
-  candidates.sort((first, second) => second.area - first.area);
+  candidates.sort((first, second) => {
+    const firstAspectError = Math.abs(first.aspectRatio - 297 / 210);
+    const secondAspectError = Math.abs(second.aspectRatio - 297 / 210);
+    if (Math.abs(firstAspectError - secondAspectError) > 0.08) {
+      return firstAspectError - secondAspectError;
+    }
+    return second.area - first.area;
+  });
   return candidates[0]?.corners || null;
 }
 
@@ -488,20 +500,137 @@ function findColorSwatchReference(
   }
 }
 
+function findSquareReference(
+  cv: CV,
+  contours: MatVector,
+  sourceWidth: number,
+  sourceHeight: number
+): Point[] | null {
+  const imageArea = sourceWidth * sourceHeight;
+  const epsilonFactors = [0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08];
+
+  for (let index = 0; index < contours.size(); index += 1) {
+    const contour = contours.get(index);
+    try {
+      const area = cv.contourArea(contour);
+      if (area < imageArea * 0.001 || area > imageArea * 0.6) continue;
+
+      for (const epsilonFactor of epsilonFactors) {
+        const corners = orderCorners(getContourPoints(cv, contour, epsilonFactor));
+        if (!corners) continue;
+
+        const sideLengths = corners.map((point, cornerIndex) => {
+          const next = corners[(cornerIndex + 1) % corners.length];
+          return Math.hypot(next.x - point.x, next.y - point.y);
+        });
+        const firstSide = (sideLengths[0] + sideLengths[2]) / 2;
+        const secondSide = (sideLengths[1] + sideLengths[3]) / 2;
+        if (firstSide <= 0 || secondSide <= 0) continue;
+
+        const aspectRatio = Math.max(firstSide, secondSide) /
+          Math.min(firstSide, secondSide);
+        if (aspectRatio >= 1 && aspectRatio <= 1.38) return corners;
+      }
+    } finally {
+      contour.delete();
+    }
+  }
+  return null;
+}
+
 function detectReference(
   cv: CV,
   source: Mat,
   gray: Mat,
   options: LeatherScanOptions
 ): ReferenceDetection | null {
+  if (options.referenceMode === 'square-reference') {
+    const canny = new cv.Mat();
+    const cannyContours = new cv.MatVector();
+    const cannyHierarchy = new cv.Mat();
+    const enhanced = new cv.Mat();
+    const blurred = new cv.Mat();
+    const clahe = new cv.CLAHE(2, new cv.Size(8, 8));
+    let corners: Point[] | null = null;
+    try {
+      try {
+        clahe.apply(gray, enhanced);
+        cv.GaussianBlur(enhanced, blurred, new cv.Size(5, 5), 0);
+        cv.Canny(blurred, canny, 30, 150);
+        cv.findContours(
+          canny,
+          cannyContours,
+          cannyHierarchy,
+          cv.RETR_LIST,
+          cv.CHAIN_APPROX_SIMPLE
+        );
+        corners = findSquareReference(
+          cv,
+          cannyContours,
+          source.cols,
+          source.rows
+        );
+      } finally {
+        canny.delete();
+        cannyContours.delete();
+        cannyHierarchy.delete();
+      }
+
+      if (!corners) {
+        const binary = new cv.Mat();
+        const contours = new cv.MatVector();
+        const hierarchy = new cv.Mat();
+        try {
+          cv.threshold(
+            blurred,
+            binary,
+            0,
+            255,
+            cv.THRESH_BINARY_INV | cv.THRESH_OTSU
+          );
+          cv.findContours(
+            binary,
+            contours,
+            hierarchy,
+            cv.RETR_LIST,
+            cv.CHAIN_APPROX_SIMPLE
+          );
+          corners = findSquareReference(
+            cv,
+            contours,
+            source.cols,
+            source.rows
+          );
+        } finally {
+          binary.delete();
+          contours.delete();
+          hierarchy.delete();
+        }
+      }
+    } finally {
+      clahe.delete();
+      enhanced.delete();
+      blurred.delete();
+    }
+
+    return corners
+      ? {
+          corners,
+          mode: 'square-reference',
+          widthMM: SQUARE_REFERENCE_SIZE_MM,
+          heightMM: SQUARE_REFERENCE_SIZE_MM,
+        }
+      : null;
+  }
+
   if (options.referenceMode === 'color-swatch') {
     const corners = findColorSwatchReference(cv, source, options.samplePoint);
     return corners
       ? {
           corners,
           mode: 'color-swatch',
-          widthMM: COLOR_SWATCH_SIZE_MM,
-          heightMM: COLOR_SWATCH_SIZE_MM,
+          widthMM: SQUARE_REFERENCE_SIZE_MM,
+          heightMM: SQUARE_REFERENCE_SIZE_MM,
         }
       : null;
   }
@@ -537,7 +666,27 @@ function detectReference(
       cv.CHAIN_APPROX_SIMPLE
     );
 
-    const corners = findA4Reference(cv, contours, source.cols, source.rows);
+    let corners = findA4Reference(cv, contours, source.cols, source.rows);
+    if (!corners) {
+      const canny = new cv.Mat();
+      const cannyContours = new cv.MatVector();
+      const cannyHierarchy = new cv.Mat();
+      try {
+        cv.Canny(gray, canny, 30, 150);
+        cv.findContours(
+          canny,
+          cannyContours,
+          cannyHierarchy,
+          cv.RETR_LIST,
+          cv.CHAIN_APPROX_SIMPLE
+        );
+        corners = findA4Reference(cv, cannyContours, source.cols, source.rows);
+      } finally {
+        canny.delete();
+        cannyContours.delete();
+        cannyHierarchy.delete();
+      }
+    }
     if (!corners) return null;
     const horizontal = Math.hypot(
       corners[1].x - corners[0].x,
@@ -664,6 +813,39 @@ function warpToReference(
   }
 }
 
+function getSquareReferenceScale(
+  reference: ReferenceDetection
+): { scaleXMMPerPixel: number; scaleYMMPerPixel: number } {
+  const horizontalPixels = (
+    Math.hypot(
+      reference.corners[1].x - reference.corners[0].x,
+      reference.corners[1].y - reference.corners[0].y
+    ) +
+    Math.hypot(
+      reference.corners[2].x - reference.corners[3].x,
+      reference.corners[2].y - reference.corners[3].y
+    )
+  ) / 2;
+  const verticalPixels = (
+    Math.hypot(
+      reference.corners[2].x - reference.corners[1].x,
+      reference.corners[2].y - reference.corners[1].y
+    ) +
+    Math.hypot(
+      reference.corners[3].x - reference.corners[0].x,
+      reference.corners[3].y - reference.corners[0].y
+    )
+  ) / 2;
+  if (!(horizontalPixels > 10) || !(verticalPixels > 10)) {
+    throw new Error('The detected square reference is too small to calibrate the image.');
+  }
+
+  return {
+    scaleXMMPerPixel: reference.widthMM / horizontalPixels,
+    scaleYMMPerPixel: reference.heightMM / verticalPixels,
+  };
+}
+
 export function processLeatherImage(
   cv: CV,
   rgbaPixels: Uint8ClampedArray,
@@ -682,6 +864,9 @@ export function processLeatherImage(
   source.data.set(rgbaPixels);
   const gray = new cv.Mat();
   let processingImage: Mat | null = null;
+  let pixelsPerMM: number | undefined;
+  let scaleXMMPerPixel = 0;
+  let scaleYMMPerPixel = 0;
   let clahe: InstanceType<CV['CLAHE']> | null = null;
   const ownedMats: Array<{ delete(): void }> = [];
 
@@ -693,12 +878,23 @@ export function processLeatherImage(
         ? 'Could not detect four ArUco square borders. Keep all four tags fully visible with clear contrast.'
         : options.referenceMode === 'a4'
           ? 'Could not detect an A4 reference card. Place a complete A4 card beside the hide in the same plane.'
-          : 'Could not detect the selected 15 × 15 cm color reference. Select a point inside its solid-colored area and keep the whole square visible.');
+          : options.referenceMode === 'square-reference'
+            ? 'Could not detect the 15 × 15 cm square reference. Keep the complete square visible with clear edges.'
+            : 'Could not detect the selected 15 × 15 cm color reference. Select a point inside its solid-colored area and keep the whole square visible.');
     }
 
-    const warped = warpToReference(cv, source, reference);
-    processingImage = warped.image;
-    const pixelsPerMM = warped.pixelsPerMM;
+    if (reference.mode === 'square-reference') {
+      processingImage = source.clone();
+      const scales = getSquareReferenceScale(reference);
+      scaleXMMPerPixel = scales.scaleXMMPerPixel;
+      scaleYMMPerPixel = scales.scaleYMMPerPixel;
+    } else {
+      const warped = warpToReference(cv, source, reference);
+      processingImage = warped.image;
+      pixelsPerMM = warped.pixelsPerMM;
+      scaleXMMPerPixel = 1 / pixelsPerMM;
+      scaleYMMPerPixel = 1 / pixelsPerMM;
+    }
 
     const processedGray = new cv.Mat();
     ownedMats.push(processedGray);
@@ -752,10 +948,18 @@ export function processLeatherImage(
     let selectedIndex = -1;
     let largestArea = 0;
     const imageArea = processingImage.cols * processingImage.rows;
+    const edgeMargin = 2;
     for (let index = 0; index < contours.size(); index += 1) {
       const contour = contours.get(index);
       try {
         const area = cv.contourArea(contour);
+        const bounds = getRectangle(cv, contour);
+        const touchesFrameEdge =
+          bounds.x <= edgeMargin ||
+          bounds.y <= edgeMargin ||
+          bounds.x + bounds.width >= processingImage.cols - edgeMargin ||
+          bounds.y + bounds.height >= processingImage.rows - edgeMargin;
+        if (touchesFrameEdge) continue;
         if (area > imageArea * 0.002 && area < imageArea * 0.95 &&
             area > largestArea) {
           largestArea = area;
@@ -772,6 +976,17 @@ export function processLeatherImage(
     const selectedContour = contours.get(selectedIndex);
     ownedMats.push(selectedContour);
     const bounds = getRectangle(cv, selectedContour);
+    const measurementPoints = reference.mode === 'square-reference'
+      ? getContourPoints(cv, selectedContour, 0.005)
+      : [];
+    const measurementWidth = measurementPoints.length >= 3
+      ? Math.max(...measurementPoints.map(({ x }) => x)) -
+        Math.min(...measurementPoints.map(({ x }) => x))
+      : bounds.width;
+    const measurementHeight = measurementPoints.length >= 3
+      ? Math.max(...measurementPoints.map(({ y }) => y)) -
+        Math.min(...measurementPoints.map(({ y }) => y))
+      : bounds.height;
     const binaryMask = new cv.Mat(
       processingImage.rows,
       processingImage.cols,
@@ -816,10 +1031,10 @@ export function processLeatherImage(
       mask,
       maskWidth: bounds.width,
       maskHeight: bounds.height,
-      widthMM: bounds.width / pixelsPerMM,
-      heightMM: bounds.height / pixelsPerMM,
+      widthMM: measurementWidth * scaleXMMPerPixel,
+      heightMM: measurementHeight * scaleYMMPerPixel,
       pixelsPerMM,
-      areaMM2: largestArea / (pixelsPerMM * pixelsPerMM),
+      areaMM2: largestArea * scaleXMMPerPixel * scaleYMMPerPixel,
       previewPixels,
       previewWidth: previewImage.cols,
       previewHeight: previewImage.rows,

@@ -7,7 +7,6 @@ import { CanvasCommandsBridgeService } from '../../../store/canvas-commands-brid
 import { SidebarSectionTitleComponent } from '../../shared/components/sidebar-section-title/sidebar-section-title.component';
 import { resizeSheetMask } from '../../../modules/sheet-mask';
 import type {
-  LeatherColorSamplePoint,
   LeatherForegroundPolarity,
   LeatherReferenceMode,
   LeatherCameraAlignment,
@@ -34,18 +33,15 @@ export class LeatherSheetComponent implements OnDestroy {
   private readonly ngZone = inject(NgZone);
   status = '';
   selectedFile: File | null = null;
-  sourcePreviewUrl: string | null = null;
   scanOutput: LeatherImageScanResult | null = null;
   previewUrl: string | null = null;
-  referenceSamplePoint: LeatherColorSamplePoint | null = null;
-  referenceMarkerPoint: LeatherColorSamplePoint | null = null;
   scanning = false;
   cameraStream: MediaStream | null = null;
   cameraStarting = false;
   cameraDevices: MediaDeviceInfo[] = [];
   selectedCameraId = '';
   cameraAlignment: LeatherCameraAlignment | null = null;
-  referenceMode: LeatherReferenceMode = 'corner-markers';
+  referenceMode: Exclude<LeatherReferenceMode, 'color-swatch'> = 'corner-markers';
   foregroundPolarity: LeatherForegroundPolarity = 'dark';
   referenceWidthMM = 1000;
   referenceHeightMM = 700;
@@ -64,7 +60,6 @@ export class LeatherSheetComponent implements OnDestroy {
     this.disposed = true;
     this.stopCamera();
     this.revokePreviewUrl();
-    this.revokeSourcePreviewUrl();
   }
 
   onImageSelected(event: Event): void {
@@ -264,13 +259,7 @@ export class LeatherSheetComponent implements OnDestroy {
   private selectImage(file: File | null): void {
     this.selectedFile = file;
     this.scanOutput = null;
-    this.referenceSamplePoint = null;
-    this.referenceMarkerPoint = null;
     this.revokePreviewUrl();
-    this.revokeSourcePreviewUrl();
-    if (this.selectedFile) {
-      this.sourcePreviewUrl = URL.createObjectURL(this.selectedFile);
-    }
     this.status = this.selectedFile
       ? 'Image selected. Processing will stay on this device.'
       : '';
@@ -278,41 +267,11 @@ export class LeatherSheetComponent implements OnDestroy {
 
   setReferenceMode(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
-    if (value === 'corner-markers' || value === 'a4' || value === 'color-swatch') {
+    if (value === 'corner-markers' || value === 'a4' ||
+        value === 'square-reference') {
       this.referenceMode = value;
       this.scanOutput = null;
-      this.referenceSamplePoint = null;
-      this.referenceMarkerPoint = null;
     }
-  }
-
-  selectColorSample(event: MouseEvent): void {
-    const image = event.currentTarget as HTMLImageElement;
-    const bounds = image.getBoundingClientRect();
-    if (!bounds.width || !bounds.height || !image.naturalWidth || !image.naturalHeight) return;
-    const fitScale = Math.min(
-      bounds.width / image.naturalWidth,
-      bounds.height / image.naturalHeight
-    );
-    if (!(fitScale > 0)) return;
-    const renderedWidth = image.naturalWidth * fitScale;
-    const renderedHeight = image.naturalHeight * fitScale;
-    const offsetX = (bounds.width - renderedWidth) / 2;
-    const offsetY = (bounds.height - renderedHeight) / 2;
-    const imageX = event.clientX - bounds.left - offsetX;
-    const imageY = event.clientY - bounds.top - offsetY;
-    if (imageX < 0 || imageX > renderedWidth ||
-        imageY < 0 || imageY > renderedHeight) return;
-    this.referenceSamplePoint = {
-      x: imageX / renderedWidth,
-      y: imageY / renderedHeight,
-    };
-    this.referenceMarkerPoint = {
-      x: (offsetX + imageX) / bounds.width,
-      y: (offsetY + imageY) / bounds.height,
-    };
-    this.scanOutput = null;
-    this.status = 'Color sample selected. Run detection to calibrate from the 15 × 15 cm reference.';
   }
 
   setForegroundPolarity(event: Event): void {
@@ -339,25 +298,15 @@ export class LeatherSheetComponent implements OnDestroy {
       this.status = 'Enter valid physical dimensions for the marker frame.';
       return;
     }
-    if (this.referenceMode === 'color-swatch' && !this.referenceSamplePoint) {
-      this.status = 'Click the solid-colored 15 × 15 cm reference in the photo first.';
-      return;
-    }
     let options: LeatherScanOptions;
     if (this.referenceMode === 'a4') {
       options = {
         referenceMode: 'a4',
         foregroundPolarity: this.foregroundPolarity,
       };
-    } else if (this.referenceMode === 'color-swatch') {
-      const samplePoint = this.referenceSamplePoint;
-      if (!samplePoint) {
-        this.status = 'Click the solid-colored 15 × 15 cm reference in the photo first.';
-        return;
-      }
+    } else if (this.referenceMode === 'square-reference') {
       options = {
-        referenceMode: 'color-swatch',
-        samplePoint,
+        referenceMode: 'square-reference',
         foregroundPolarity: this.foregroundPolarity,
       };
     } else {
@@ -477,9 +426,4 @@ export class LeatherSheetComponent implements OnDestroy {
     this.previewUrl = null;
   }
 
-  private revokeSourcePreviewUrl(): void {
-    if (!this.sourcePreviewUrl) return;
-    URL.revokeObjectURL(this.sourcePreviewUrl);
-    this.sourcePreviewUrl = null;
-  }
 }

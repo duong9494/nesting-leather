@@ -77,7 +77,7 @@
         (change)="setReferenceMode($event)">
         <option value="corner-markers">Four ArUco corner tags</option>
         <option value="a4">Single A4 sheet (210 × 297 mm)</option>
-        <option value="color-swatch">Solid-color reference (15 × 15 cm)</option>
+        <option value="square-reference">Square reference (15 × 15 cm)</option>
       </select>
     </label>
 
@@ -107,28 +107,9 @@
       </p>
     } @else {
       <p class="leather-help">
-        Keep the entire solid-color 15 × 15 cm cloth reference flat in the same plane as the hide.
-        Select a point well inside the cloth in the photo. The app samples HSV at that point,
-        segments the cloth color, detects its square outline, and calibrates the scale.
+        Keep the full 15 × 15 cm square reference visible and flat in the same plane as the hide.
+        The scanner detects its square outline from image edges; the reference color does not matter.
       </p>
-      @if (sourcePreviewUrl) {
-        <div class="leather-sample-preview">
-          <img [src]="sourcePreviewUrl" alt="Photo for selecting the color reference"
-            (click)="selectColorSample($event)" />
-          @if (referenceMarkerPoint) {
-            <span class="leather-sample-point"
-              [style.left.%]="referenceMarkerPoint.x * 100"
-              [style.top.%]="referenceMarkerPoint.y * 100"></span>
-          }
-        </div>
-        <p class="leather-help">
-          @if (referenceSamplePoint) {
-            Color sample selected. Click Detect leather outline to continue.
-          } @else {
-            Click the center of the solid-colored 15 × 15 cm cloth in the photo.
-          }
-        </p>
-      }
     }
 
     <label class="leather-field">

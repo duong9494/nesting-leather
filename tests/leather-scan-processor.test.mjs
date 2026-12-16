@@ -249,7 +249,7 @@ test('OpenCV detects ArUco outer borders despite internal code cells', () => {
   assert.equal(result.previewPixels.length, result.previewWidth * result.previewHeight * 4);
 });
 
-test('OpenCV segments the sampled HSV cloth and calibrates the hide from its 15 cm square', () => {
+test('OpenCV detects a 15 cm square reference geometrically without a color sample', () => {
   const image = createSyntheticColorReferenceImage();
   const result = processLeatherImage(
     cv,
@@ -257,16 +257,15 @@ test('OpenCV segments the sampled HSV cloth and calibrates the hide from its 15 
     image.width,
     image.height,
     {
-      referenceMode: 'color-swatch',
-      samplePoint: { x: 0.18, y: 0.13 },
+      referenceMode: 'square-reference',
       foregroundPolarity: 'dark',
     }
   );
 
-  assert.equal(result.referenceMode, 'color-swatch');
-  assert.equal(result.pixelsPerMM, 2);
-  assert.ok(result.widthMM > 250 && result.widthMM < 450);
-  assert.ok(result.heightMM > 300 && result.heightMM < 500);
+  assert.equal(result.referenceMode, 'square-reference');
+  assert.equal(result.pixelsPerMM, undefined);
+  assert.ok(result.widthMM > 150 && result.widthMM < 450);
+  assert.ok(result.heightMM > 150 && result.heightMM < 500);
   assert.ok(result.areaMM2 > 0);
   assert.equal(result.mask.length, result.maskWidth * result.maskHeight);
 });

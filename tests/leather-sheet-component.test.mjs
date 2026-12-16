@@ -235,40 +235,14 @@ test('selected USB camera is requested by device ID and listed after permission'
   component.stopCamera();
 });
 
-test('color swatch mode requires a click sample and passes normalized coordinates to scanning', async () => {
+test('square reference mode scans without requiring a color sample', async () => {
   const component = new context.exports.LeatherSheetComponent();
-  component.setReferenceMode({ target: { value: 'color-swatch' } });
+  component.setReferenceMode({ target: { value: 'square-reference' } });
   component.selectedFile = { name: 'hide.jpg' };
 
   await component.scanLeather();
-  assert.match(component.status, /Click the solid-colored 15 × 15 cm reference/);
-  assert.equal(scanCalls.length, 0);
-
-  component.selectColorSample({
-    currentTarget: {
-      naturalWidth: 400,
-      naturalHeight: 400,
-      getBoundingClientRect: () => ({ left: 10, top: 20, width: 200, height: 100 }),
-    },
-    clientX: 70,
-    clientY: 70,
-  });
-  assert.deepEqual(
-    [component.referenceSamplePoint.x, component.referenceSamplePoint.y],
-    [0.1, 0.5]
-  );
-  assert.deepEqual(
-    [component.referenceMarkerPoint.x, component.referenceMarkerPoint.y],
-    [0.3, 0.5]
-  );
-
-  await component.scanLeather();
   assert.equal(scanCalls.length, 1);
-  assert.equal(scanCalls[0].referenceMode, 'color-swatch');
-  assert.deepEqual(
-    [scanCalls[0].samplePoint.x, scanCalls[0].samplePoint.y],
-    [0.1, 0.5]
-  );
+  assert.equal(scanCalls[0].referenceMode, 'square-reference');
   component.ngOnDestroy();
 });
 

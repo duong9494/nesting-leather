@@ -30,9 +30,14 @@ export async function scanLeatherImage(
   onProgress?.('Loading local OpenCV...');
   const { cv } = await loadOpenCv();
   onProgress?.('OpenCV ready. Decoding the selected image...');
-  const bitmap = await createImageBitmap(file);
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    bitmap = await createImageBitmap(file);
+  }
   const sourceCanvas = document.createElement('canvas');
-  const maxImageEdge = 1600;
+  const maxImageEdge = 3200;
   const resizeRatio = Math.min(
     1,
     maxImageEdge / Math.max(bitmap.width, bitmap.height)
