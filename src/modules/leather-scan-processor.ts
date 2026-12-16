@@ -47,6 +47,19 @@ interface Point {
   y: number;
 }
 
+export type LeatherCameraAlignmentState =
+  | 'searching'
+  | 'too-small'
+  | 'adjusting'
+  | 'aligned'
+  | 'error';
+
+export interface LeatherCameraAlignment {
+  state: LeatherCameraAlignmentState;
+  message: string;
+  corners: Point[] | null;
+}
+
 interface Rectangle {
   x: number;
   y: number;
@@ -204,6 +217,130 @@ function findCornerMarkers(
   return new Set(corners.map((point) => `${point.x}:${point.y}`)).size === 4
     ? corners
     : null;
+}
+
+function findCornerMarkerReference(
+  cv: CV,
+  source: Mat,
+  gray: Mat
+): Point[] | null {
+  const binary = new cv.Mat();
+  const contours = new cv.MatVector();
+  const hierarchy = new cv.Mat();
+  try {
+    cv.threshold(
+      gray,
+      binary,
+      0,
+      255,
+      cv.THRESH_BINARY_INV | cv.THRESH_OTSU
+    );
+    cv.findContours(
+      binary,
+      contours,
+      hierarchy,
+      cv.RETR_LIST,
+      cv.CHAIN_APPROX_SIMPLE
+    );
+    return findCornerMarkers(cv, contours, source.cols, source.rows);
+  } finally {
+    binary.delete();
+    contours.delete();
+    hierarchy.delete();
+  }
+}
+
+export function evaluateCornerMarkerAlignment(
+  corners: readonly { x: number; y: number }[] | null,
+  imageWidth: number,
+  imageHeight: number
+): LeatherCameraAlignment {
+  if (!corners || corners.length !== 4) {
+    return {
+      state: 'searching',
+      message: 'Keep all four ArUco border markers visible in the camera view.',
+      corners: null,
+    };
+  }
+
+  const points = corners.map(({ x, y }) => ({ x, y }));
+  const polygonArea = Math.abs(points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length];
+    return sum + point.x * next.y - next.x * point.y;
+  }, 0)) / 2;
+  if (polygonArea < imageWidth * imageHeight * 0.12) {
+    return {
+      state: 'too-small',
+      message: 'Move the camera closer so the four-marker frame fills more of the view.',
+      corners: points,
+    };
+  }
+
+  const distance = (first: Point, second: Point): number =>
+    Math.hypot(second.x - first.x, second.y - first.y);
+  const edgeLengths = points.map((point, index) =>
+    distance(point, points[(index + 1) % points.length])
+  );
+  const oppositeEdgeRatio = Math.max(
+    Math.max(edgeLengths[0], edgeLengths[2]) / Math.max(1, Math.min(edgeLengths[0], edgeLengths[2])),
+    Math.max(edgeLengths[1], edgeLengths[3]) / Math.max(1, Math.min(edgeLengths[1], edgeLengths[3]))
+  );
+  const angleErrors = points.map((point, index) => {
+    const previous = points[(index + points.length - 1) % points.length];
+    const next = points[(index + 1) % points.length];
+    const first = { x: previous.x - point.x, y: previous.y - point.y };
+    const second = { x: next.x - point.x, y: next.y - point.y };
+    const denominator = Math.hypot(first.x, first.y) * Math.hypot(second.x, second.y);
+    if (!(denominator > 0)) return 90;
+    const cosine = Math.max(-1, Math.min(1,
+      (first.x * second.x + first.y * second.y) / denominator
+    ));
+    return Math.abs(90 - Math.acos(cosine) * 180 / Math.PI);
+  });
+  const maximumAngleError = Math.max(...angleErrors);
+  if (oppositeEdgeRatio <= 1.12 && maximumAngleError <= 8) {
+    return {
+      state: 'aligned',
+      message: 'Camera is nearly perpendicular to the marker plane. Keep this position to capture.',
+      corners: points,
+    };
+  }
+  if (oppositeEdgeRatio <= 1.28 && maximumAngleError <= 18) {
+    return {
+      state: 'adjusting',
+      message: 'Almost aligned. Adjust the camera angle until the marker frame looks rectangular.',
+      corners: points,
+    };
+  }
+  return {
+    state: 'adjusting',
+    message: 'Camera is tilted relative to the marker plane. Adjust its angle and distance.',
+    corners: points,
+  };
+}
+
+export function inspectCornerMarkerAlignment(
+  cv: CV,
+  rgbaPixels: Uint8ClampedArray,
+  imageWidth: number,
+  imageHeight: number
+): LeatherCameraAlignment {
+  if (!Number.isSafeInteger(imageWidth) || imageWidth <= 0 ||
+      !Number.isSafeInteger(imageHeight) || imageHeight <= 0 ||
+      rgbaPixels.length !== imageWidth * imageHeight * 4) {
+    throw new RangeError('The camera frame dimensions are invalid.');
+  }
+  const source = new cv.Mat(imageHeight, imageWidth, cv.CV_8UC4);
+  source.data.set(rgbaPixels);
+  const gray = new cv.Mat();
+  try {
+    cv.cvtColor(source, gray, cv.COLOR_RGBA2GRAY);
+    const corners = findCornerMarkerReference(cv, source, gray);
+    return evaluateCornerMarkerAlignment(corners, imageWidth, imageHeight);
+  } finally {
+    gray.delete();
+    source.delete();
+  }
 }
 
 function findA4Reference(
@@ -369,6 +506,18 @@ function detectReference(
       : null;
   }
 
+  if (options.referenceMode === 'corner-markers') {
+    const corners = findCornerMarkerReference(cv, source, gray);
+    return corners
+      ? {
+          corners,
+          mode: 'corner-markers',
+          widthMM: options.referenceWidthMM,
+          heightMM: options.referenceHeightMM,
+        }
+      : null;
+  }
+
   const binary = new cv.Mat();
   const contours = new cv.MatVector();
   const hierarchy = new cv.Mat();
@@ -387,18 +536,6 @@ function detectReference(
       cv.RETR_LIST,
       cv.CHAIN_APPROX_SIMPLE
     );
-
-    if (options.referenceMode === 'corner-markers') {
-      const corners = findCornerMarkers(cv, contours, source.cols, source.rows);
-      return corners
-        ? {
-            corners,
-            mode: 'corner-markers',
-            widthMM: options.referenceWidthMM,
-            heightMM: options.referenceHeightMM,
-          }
-        : null;
-    }
 
     const corners = findA4Reference(cv, contours, source.cols, source.rows);
     if (!corners) return null;

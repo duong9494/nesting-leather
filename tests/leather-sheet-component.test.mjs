@@ -22,6 +22,9 @@ const config = {
 const configUpdates = [];
 const canvasCommands = [];
 const scanCalls = [];
+let cameraTrackStops = 0;
+let getUserMediaImpl;
+let enumerateDevicesImpl;
 const state = {
   config: () => config,
   setConfig(nextConfig) {
@@ -42,6 +45,15 @@ function resetState() {
   configUpdates.length = 0;
   canvasCommands.length = 0;
   scanCalls.length = 0;
+  cameraTrackStops = 0;
+  getUserMediaImpl = async () => {
+    const track = {
+      stop: () => cameraTrackStops++,
+      getSettings: () => ({ deviceId: 'default-camera' }),
+    };
+    return { getTracks: () => [track], getVideoTracks: () => [track] };
+  };
+  enumerateDevicesImpl = async () => [];
   controlsReady = true;
 }
 beforeEach(resetState);
@@ -50,7 +62,10 @@ const services = new Map([
   [configStateToken, state],
   [configFormToken, { ready: () => controlsReady }],
   [canvasCommandsToken, { dispatch: (command) => canvasCommands.push(command) }],
-  [ngZoneToken, { run: (callback) => callback() }],
+  [ngZoneToken, {
+    run: (callback) => callback(),
+    runOutsideAngular: (callback) => callback(),
+  }],
 ]);
 const angularCore = {
   Component: () => (target) => target,
@@ -85,7 +100,10 @@ const dependencies = {
   '../../../modules/sheet-mask': {
     resizeSheetMask: (_source, width, height) => new Uint8Array(width * height),
   },
-  '../../../modules/leather-scan-processor': {},
+  '../../../modules/leather-scan-processor': {
+    inspectCornerMarkerAlignment: () => ({ state: 'searching', message: '', corners: null }),
+  },
+  '../../../modules/opencv-runtime': { loadOpenCv: async () => ({ cv: {} }) },
   '../../../modules/leather-image-scan': {
     scanLeatherImage: async (_file, options) => {
       scanCalls.push(options);
@@ -122,6 +140,13 @@ const { outputText } = ts.transpileModule(readFileSync(componentUrl, 'utf8'), {
 const context = vm.createContext({
   exports: {},
   setTimeout,
+  navigator: {
+    mediaDevices: {
+      getUserMedia: (...args) => getUserMediaImpl(...args),
+      enumerateDevices: () => enumerateDevicesImpl(),
+    },
+  },
+  window: { isSecureContext: true },
   require: (specifier) => {
     assert(Object.hasOwn(dependencies, specifier), `Unexpected import: ${specifier}`);
     return dependencies[specifier];
@@ -150,6 +175,64 @@ test('leather scanner defaults the fixed ArUco frame to 1000 × 700 mm', () => {
   assert.equal(component.referenceMode, 'corner-markers');
   assert.equal(component.referenceWidthMM, 1000);
   assert.equal(component.referenceHeightMM, 700);
+});
+
+test('camera stream is requested and stopped when the camera is closed', async () => {
+  const component = new context.exports.LeatherSheetComponent();
+  let constraints;
+  getUserMediaImpl = async (value) => {
+    constraints = value;
+    const track = {
+      stop: () => cameraTrackStops++,
+      getSettings: () => ({ deviceId: 'usb-camera' }),
+    };
+    return {
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    };
+  };
+
+  await component.openCamera();
+
+  assert.equal(constraints.audio, false);
+  assert.equal(constraints.video.facingMode.ideal, 'environment');
+  assert.ok(component.cameraStream);
+  assert.equal(component.selectedCameraId, 'usb-camera');
+  assert.match(component.status, /Camera ready/);
+
+  component.stopCamera();
+
+  assert.equal(component.cameraStream, null);
+  assert.equal(cameraTrackStops, 1);
+});
+
+test('selected USB camera is requested by device ID and listed after permission', async () => {
+  const component = new context.exports.LeatherSheetComponent();
+  component.selectedCameraId = 'usb-camera';
+  let constraints;
+  getUserMediaImpl = async (value) => {
+    constraints = value;
+    const track = {
+      stop: () => cameraTrackStops++,
+      getSettings: () => ({ deviceId: 'usb-camera' }),
+    };
+    return { getTracks: () => [track], getVideoTracks: () => [track] };
+  };
+  enumerateDevicesImpl = async () => [
+    { deviceId: 'laptop-camera', kind: 'videoinput', label: 'Laptop camera' },
+    { deviceId: 'usb-camera', kind: 'videoinput', label: 'USB camera' },
+    { deviceId: 'microphone', kind: 'audioinput', label: 'Microphone' },
+  ];
+
+  await component.openCamera();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.equal(constraints.video.deviceId.exact, 'usb-camera');
+  assert.deepEqual(component.cameraDevices.map(({ deviceId }) => deviceId), [
+    'laptop-camera',
+    'usb-camera',
+  ]);
+  component.stopCamera();
 });
 
 test('color swatch mode requires a click sample and passes normalized coordinates to scanning', async () => {

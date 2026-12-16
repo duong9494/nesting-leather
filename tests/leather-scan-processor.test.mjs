@@ -24,7 +24,11 @@ const cvReady = await new Promise((resolve) =>
   cvModule.then((runtime) => resolve({ runtime }))
 );
 const cv = cvReady.runtime;
-const { processLeatherImage } = processorModule.exports;
+const {
+  evaluateCornerMarkerAlignment,
+  inspectCornerMarkerAlignment,
+  processLeatherImage,
+} = processorModule.exports;
 
 function createSyntheticHideImage() {
   const width = 500;
@@ -182,6 +186,42 @@ function createSyntheticNeutralReferenceImage() {
   }
   return { pixels, width, height };
 }
+
+test('live ArUco alignment accepts a square marker frame and requests larger markers when needed', () => {
+  const image = createSyntheticHideImage();
+  const alignment = inspectCornerMarkerAlignment(
+    cv,
+    image.pixels,
+    image.width,
+    image.height
+  );
+  assert.equal(alignment.state, 'aligned');
+  assert.equal(alignment.corners.length, 4);
+
+  const tooSmall = evaluateCornerMarkerAlignment(
+    [
+      { x: 10, y: 10 },
+      { x: 110, y: 10 },
+      { x: 110, y: 110 },
+      { x: 10, y: 110 },
+    ],
+    500,
+    500
+  );
+  assert.equal(tooSmall.state, 'too-small');
+
+  const tilted = evaluateCornerMarkerAlignment(
+    [
+      { x: 50, y: 50 },
+      { x: 450, y: 50 },
+      { x: 350, y: 350 },
+      { x: 150, y: 350 },
+    ],
+    500,
+    500
+  );
+  assert.equal(tilted.state, 'adjusting');
+});
 
 test('OpenCV detects ArUco outer borders despite internal code cells', () => {
   const image = createSyntheticHideImage();
