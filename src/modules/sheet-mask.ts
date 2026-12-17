@@ -10,5 +10,5 @@ export interface BinarySheetMaskSource {
   calibrationConfidence?: number;
 }
 
-export const SHEET_EDGE_CLEARANCE_MM = 7;
+export const SHEET_EDGE_CLEARANCE_MM = 3;
 export const LEATHER_EDGE_CLEARANCE_MM = SHEET_EDGE_CLEARANCE_MM;
