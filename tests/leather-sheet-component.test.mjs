@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { File } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import test, { beforeEach } from 'node:test';
 import vm from 'node:vm';
@@ -25,6 +26,8 @@ const scanCalls = [];
 let cameraTrackStops = 0;
 let getUserMediaImpl;
 let enumerateDevicesImpl;
+let alignmentInspections = 0;
+let alignmentTimerClears = 0;
 const state = {
   config: () => config,
   setConfig(nextConfig) {
@@ -46,6 +49,8 @@ function resetState() {
   canvasCommands.length = 0;
   scanCalls.length = 0;
   cameraTrackStops = 0;
+  alignmentInspections = 0;
+  alignmentTimerClears = 0;
   getUserMediaImpl = async () => {
     const track = {
       stop: () => cameraTrackStops++,
@@ -69,7 +74,21 @@ const services = new Map([
 ]);
 const angularCore = {
   Component: () => (target) => target,
+  EventEmitter: class {
+    listeners = [];
+
+    emit(value) {
+      this.listeners.forEach((listener) => listener(value));
+    }
+
+    subscribe(listener) {
+      this.listeners.push(listener);
+      return { unsubscribe: () => this.listeners.splice(this.listeners.indexOf(listener), 1) };
+    }
+  },
+  Input: () => () => {},
   NgZone: ngZoneToken,
+  Output: () => () => {},
   inject: (token) => {
     assert(services.has(token), `Unexpected injection token: ${token.name}`);
     return services.get(token);
@@ -120,6 +139,7 @@ const dependencies = {
     inspectCornerMarkerAlignment: () => ({ state: 'searching', message: '', corners: null }),
   },
   '../../../modules/opencv-runtime': { loadOpenCv: async () => ({ cv: {} }) },
+  './leather-camera.component': { LeatherCameraComponent: class {} },
   '../../../modules/leather-image-scan': {
     scanLeatherImage: async (_file, options) => {
       scanCalls.push(options);
@@ -143,6 +163,67 @@ const dependencies = {
   '../../shared/components/sidebar-section-title/sidebar-section-title.component': {
     SidebarSectionTitleComponent: class {},
   },
+};
+const cameraComponentUrl = new URL(
+  '../src/app/nesting-sidebar/leather-sheet/leather-camera.component.ts',
+  import.meta.url
+);
+const { outputText: cameraComponentOutput } = ts.transpileModule(
+  readFileSync(cameraComponentUrl, 'utf8'),
+  {
+    compilerOptions: {
+      experimentalDecorators: true,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }
+);
+const cameraContext = vm.createContext({
+  exports: {},
+  Blob,
+  File,
+  navigator: {
+    mediaDevices: {
+      getUserMedia: (...args) => getUserMediaImpl(...args),
+      enumerateDevices: () => enumerateDevicesImpl(),
+    },
+  },
+  document: {
+    createElement: () => ({
+      getContext: () => ({
+        drawImage() {},
+        getImageData: (_x, _y, width, height) => ({
+          data: new Uint8ClampedArray(width * height * 4),
+        }),
+      }),
+      toBlob: (callback) => callback(new Blob(['camera photo'], { type: 'image/jpeg' })),
+    }),
+  },
+  window: {
+    isSecureContext: true,
+    setInterval: () => 1,
+    clearInterval: () => alignmentTimerClears++,
+  },
+  require: (specifier) => {
+    if (specifier === '@angular/core') return angularCore;
+    if (specifier === '@angular/common') return { CommonModule: class {} };
+    if (specifier === '../../../modules/leather-scan-processor') {
+      return {
+        inspectCornerMarkerAlignment: () => {
+          alignmentInspections++;
+          return { state: 'aligned', message: 'Markers aligned', corners: null };
+        },
+      };
+    }
+    if (specifier === '../../../modules/opencv-runtime') {
+      return { loadOpenCv: async () => ({ cv: {} }) };
+    }
+    assert.fail(`Unexpected camera import: ${specifier}`);
+  },
+});
+vm.runInContext(cameraComponentOutput, cameraContext, { filename: cameraComponentUrl.href });
+dependencies['./leather-camera.component'] = {
+  LeatherCameraComponent: cameraContext.exports.LeatherCameraComponent,
 };
 const componentUrl = new URL(
   '../src/app/nesting-sidebar/leather-sheet/leather-sheet.component.ts',
@@ -204,8 +285,12 @@ test('leather panel ignores the removed A4 calibration option', () => {
 });
 
 test('camera stream is requested and stopped when the camera is closed', async () => {
-  const component = new context.exports.LeatherSheetComponent();
+  const component = new cameraContext.exports.LeatherCameraComponent();
   let constraints;
+  const statuses = [];
+  const activeChanges = [];
+  component.statusChange.subscribe((status) => statuses.push(status));
+  component.cameraActiveChange.subscribe((active) => activeChanges.push(active));
   getUserMediaImpl = async (value) => {
     constraints = value;
     const track = {
@@ -224,16 +309,18 @@ test('camera stream is requested and stopped when the camera is closed', async (
   assert.equal(constraints.video.facingMode.ideal, 'environment');
   assert.ok(component.cameraStream);
   assert.equal(component.selectedCameraId, 'usb-camera');
-  assert.match(component.status, /Camera ready/);
+  assert.match(statuses.at(-1), /Camera ready/);
+  assert.deepEqual(activeChanges, [true]);
 
   component.stopCamera();
 
   assert.equal(component.cameraStream, null);
   assert.equal(cameraTrackStops, 1);
+  assert.deepEqual(activeChanges, [true, false]);
 });
 
 test('selected USB camera is requested by device ID and listed after permission', async () => {
-  const component = new context.exports.LeatherSheetComponent();
+  const component = new cameraContext.exports.LeatherCameraComponent();
   component.selectedCameraId = 'usb-camera';
   let constraints;
   getUserMediaImpl = async (value) => {
@@ -259,6 +346,75 @@ test('selected USB camera is requested by device ID and listed after permission'
     'usb-camera',
   ]);
   component.stopCamera();
+});
+
+test('camera alignment polling updates the guide and is cleared when the stream stops', async () => {
+  const component = new cameraContext.exports.LeatherCameraComponent();
+  await component.openCamera();
+
+  component.startCameraAlignment({ videoWidth: 1280, videoHeight: 720 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.equal(alignmentInspections, 1);
+  assert.equal(component.cameraAlignment.state, 'aligned');
+  component.stopCamera();
+  assert.equal(alignmentTimerClears, 1);
+});
+
+test('capturing a camera photo stops the stream and emits a local image file', async () => {
+  const component = new cameraContext.exports.LeatherCameraComponent();
+  const selectedImages = [];
+  const statuses = [];
+  component.imageSelected.subscribe((file) => selectedImages.push(file));
+  component.statusChange.subscribe((status) => statuses.push(status));
+  await component.openCamera();
+
+  component.captureCameraPhoto({ videoWidth: 640, videoHeight: 480 });
+
+  assert.equal(selectedImages.length, 1);
+  assert.ok(selectedImages[0] instanceof File);
+  assert.match(selectedImages[0].name, /^leather-camera-\d+\.jpg$/);
+  assert.equal(selectedImages[0].type, 'image/jpeg');
+  assert.equal(component.cameraStream, null);
+  assert.equal(cameraTrackStops, 1);
+  assert.match(statuses.at(-1), /Photo captured/);
+});
+
+test('selecting an image file closes the camera and emits the chosen file', async () => {
+  const component = new cameraContext.exports.LeatherCameraComponent();
+  const selectedImages = [];
+  component.imageSelected.subscribe((file) => selectedImages.push(file));
+  await component.openCamera();
+  const file = { name: 'hide.jpg' };
+  const input = { files: [file], value: 'hide.jpg' };
+
+  component.onImageSelected({ target: input });
+
+  assert.equal(selectedImages[0], file);
+  assert.equal(input.value, '');
+  assert.equal(component.cameraStream, null);
+  assert.equal(cameraTrackStops, 1);
+});
+
+test('camera component destruction releases the active stream', async () => {
+  const component = new cameraContext.exports.LeatherCameraComponent();
+  await component.openCamera();
+
+  component.ngOnDestroy();
+
+  assert.equal(component.cameraStream, null);
+  assert.equal(cameraTrackStops, 1);
+});
+
+test('leather panel receives the selected photo from its camera input', () => {
+  const component = new context.exports.LeatherSheetComponent();
+  const file = { name: 'hide.jpg' };
+
+  component.onImageSelected(file);
+  component.onCameraStatus('Camera ready.');
+
+  assert.equal(component.selectedFile, file);
+  assert.match(component.status, /Camera ready/);
 });
 
 test('square reference mode scans without requiring a color sample', async () => {

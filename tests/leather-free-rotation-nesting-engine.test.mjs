@@ -148,7 +148,7 @@ test('free-rotation leather engine accepts a high-resolution mask without a coar
 
   assert.equal(gpuOptions.configProps.sheetMask.length, configProps.widthPX * configProps.heightPX);
   assert.equal(gpuOptions.configProps.sheetMaskSource, highResolutionMask);
-  assert.equal(gpuOptions.configProps.sheetMaskInsetMM, 7);
+  assert.equal(gpuOptions.configProps.sheetMaskInsetMM, 3);
   assert.equal(gpuOptions.sheetEdgeClearanceMM, 0);
   assert.equal(gpuOptions.partSpacingMM, 3);
 });

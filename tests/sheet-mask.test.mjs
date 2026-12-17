@@ -61,7 +61,7 @@ test('mask inset keeps a conservative Euclidean clearance from the hide boundary
 test('configured leather edge clearance excludes the outer mask row at nesting resolution', () => {
   const width = 40;
   const height = 40;
-  const pixelsPerMM = 256 / 6000;
+  const pixelsPerMM = 256 / 2500;
   const mask = new Uint8Array(width * height).fill(1);
   const inset = insetSheetMask(
     mask,

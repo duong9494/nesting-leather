@@ -15,65 +15,16 @@
       </p>
     }
 
-    <label class="leather-field">
-      Leather photo
-      <input type="file" accept="image/*" capture="environment"
-        [disabled]="scanning || cameraStarting" (change)="onImageSelected($event)" />
-    </label>
-
-    @if (!cameraStream) {
-      <button class="leather-action-button" type="button"
-        [disabled]="scanning || cameraStarting"
-        (click)="openCamera()">
-        {{ cameraStarting ? 'Opening camera…' : 'Open camera' }}
-      </button>
-    }
-
-    @if (cameraStream) {
-      <div class="leather-camera-preview">
-        @if (cameraDevices.length > 1) {
-          <label class="leather-field">
-            Camera source
-            <select [value]="selectedCameraId" (change)="onCameraDeviceSelected($event)">
-              @for (device of cameraDevices; track device.deviceId; let index = $index) {
-                <option [value]="device.deviceId">
-                  {{ device.label || 'Camera ' + (index + 1) }}
-                </option>
-              }
-            </select>
-          </label>
-        }
-        <video #cameraVideo autoplay playsinline muted [srcObject]="cameraStream"
-          aria-label="Live camera preview" (loadedmetadata)="startCameraAlignment(cameraVideo)"></video>
-        @if (cameraAlignment) {
-          <p class="leather-camera-alignment"
-            [class.aligned]="cameraAlignment.state === 'aligned'"
-            [class.adjusting]="cameraAlignment.state === 'adjusting' ||
-              cameraAlignment.state === 'too-small'"
-            [class.alignment-error]="cameraAlignment.state === 'error'"
-            role="status" aria-live="polite">
-            {{ cameraAlignment.message }}
-          </p>
-        }
-        <p class="leather-help">
-          The live guide estimates alignment from the four markers. It is approximate; keep all
-          markers in the same plane as the leather.
-        </p>
-        <div class="leather-camera-actions">
-          <button class="leather-action-button" type="button"
-            (click)="captureCameraPhoto(cameraVideo)">
-            Capture photo
-          </button>
-          <button class="leather-action-button" type="button" (click)="stopCamera()">
-            Close camera
-          </button>
-        </div>
-      </div>
-    }
+    <cad-leather-camera
+      [disabled]="scanning"
+      (imageSelected)="onImageSelected($event)"
+      (cameraActiveChange)="cameraActive = $event"
+      (statusChange)="onCameraStatus($event)">
+    </cad-leather-camera>
 
     <label class="leather-field">
       Calibration reference
-      <select [value]="referenceMode" [disabled]="scanning || !!cameraStream"
+      <select [value]="referenceMode" [disabled]="scanning || cameraActive"
         (change)="setReferenceMode($event)">
         <option value="corner-markers">Four ArUco corner tags</option>
         <option value="square-reference">Square reference (15 × 15 cm)</option>

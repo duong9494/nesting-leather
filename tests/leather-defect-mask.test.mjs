@@ -54,11 +54,44 @@ test('defect polygons are clipped to valid mask dimensions', () => {
   assert.equal(result[8], 1);
 });
 
+test('scanline filling preserves concave polygon boundaries', () => {
+  const { excludeDefectRegionsFromMask } = moduleExports;
+  const source = new Uint8Array(36).fill(1);
+  const region = [[
+    { x: 1, y: 1 },
+    { x: 5, y: 1 },
+    { x: 5, y: 3 },
+    { x: 3, y: 3 },
+    { x: 3, y: 5 },
+    { x: 1, y: 5 },
+  ]];
+
+  const result = excludeDefectRegionsFromMask(source, 6, 6, region);
+
+  assert.equal(result.reduce((sum, pixel) => sum + pixel, 0), 24);
+  assert.equal(result[1 * 6 + 4], 0);
+  assert.equal(result[4 * 6 + 1], 0);
+  assert.equal(result[4 * 6 + 4], 1);
+});
+
 test('defect mask operation rejects inconsistent dimensions', () => {
   const { excludeDefectRegionsFromMask } = moduleExports;
 
   assert.throws(
     () => excludeDefectRegionsFromMask(new Uint8Array(3), 2, 2, []),
     /Leather mask dimensions are invalid/
+  );
+});
+
+test('defect mask operation rejects non-finite polygon points', () => {
+  const { excludeDefectRegionsFromMask } = moduleExports;
+
+  assert.throws(
+    () => excludeDefectRegionsFromMask(new Uint8Array(9).fill(1), 3, 3, [[
+      { x: 0, y: 0 },
+      { x: Number.NaN, y: 1 },
+      { x: 2, y: 2 },
+    ]]),
+    /Defect polygon coordinates must be finite/
   );
 });

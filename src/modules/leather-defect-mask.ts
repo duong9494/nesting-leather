@@ -3,24 +3,6 @@ export interface LeatherDefectPoint {
   y: number;
 }
 
-function isPointInsidePolygon(
-  x: number,
-  y: number,
-  polygon: LeatherDefectPoint[]
-): boolean {
-  let inside = false;
-  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
-    const currentPoint = polygon[index];
-    const previousPoint = polygon[previous];
-    const crossesY = (currentPoint.y > y) !== (previousPoint.y > y);
-    if (!crossesY) continue;
-    const crossingX = (previousPoint.x - currentPoint.x) *
-      (y - currentPoint.y) / (previousPoint.y - currentPoint.y) + currentPoint.x;
-    if (x < crossingX) inside = !inside;
-  }
-  return inside;
-}
-
 export function excludeDefectRegionsFromMask(
   mask: Uint8Array,
   width: number,
@@ -36,16 +18,42 @@ export function excludeDefectRegionsFromMask(
   const result = mask.slice();
   for (const polygon of regions) {
     if (polygon.length < 3) continue;
-    const minX = Math.max(0, Math.floor(Math.min(...polygon.map(({ x }) => x))));
-    const maxX = Math.min(width, Math.ceil(Math.max(...polygon.map(({ x }) => x))));
-    const minY = Math.max(0, Math.floor(Math.min(...polygon.map(({ y }) => y))));
-    const maxY = Math.min(height, Math.ceil(Math.max(...polygon.map(({ y }) => y))));
+    let polygonMinY = Number.POSITIVE_INFINITY;
+    let polygonMaxY = Number.NEGATIVE_INFINITY;
+    for (const point of polygon) {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        throw new RangeError('Defect polygon coordinates must be finite.');
+      }
+      polygonMinY = Math.min(polygonMinY, point.y);
+      polygonMaxY = Math.max(polygonMaxY, point.y);
+    }
 
+    const minY = Math.max(0, Math.floor(polygonMinY));
+    const maxY = Math.min(height, Math.ceil(polygonMaxY));
     for (let y = minY; y < maxY; y += 1) {
-      for (let x = minX; x < maxX; x += 1) {
-        const index = y * width + x;
-        if (result[index] && isPointInsidePolygon(x + 0.5, y + 0.5, polygon)) {
-          result[index] = 0;
+      const scanY = y + 0.5;
+      const intersections: number[] = [];
+      for (let index = 0, previous = polygon.length - 1;
+        index < polygon.length;
+        previous = index++) {
+        const currentPoint = polygon[index];
+        const previousPoint = polygon[previous];
+        if ((currentPoint.y > scanY) === (previousPoint.y > scanY)) continue;
+        intersections.push(
+          (previousPoint.x - currentPoint.x) *
+          (scanY - currentPoint.y) /
+          (previousPoint.y - currentPoint.y) +
+          currentPoint.x
+        );
+      }
+      intersections.sort((first, second) => first - second);
+
+      for (let index = 0; index + 1 < intersections.length; index += 2) {
+        const firstPixelX = Math.max(0, Math.ceil(intersections[index] - 0.5));
+        const afterLastPixelX = Math.min(width, Math.ceil(intersections[index + 1] - 0.5));
+        const rowOffset = y * width;
+        for (let x = firstPixelX; x < afterLastPixelX; x += 1) {
+          result[rowOffset + x] = 0;
         }
       }
     }
