@@ -20,7 +20,12 @@ const services = {
     config: () => ({
       sheetWidthMM: 2400,
       sheetHeightMM: 1200,
-      GA: { GENERATIONS: 75, POPULATION_SIZE: 120, MUTATION_RATE: 0.15 },
+      GA: {
+        GENERATIONS: 75,
+        POPULATION_SIZE: 120,
+        MUTATION_RATE: 0.15,
+        ROTATION_MODE: 'five-degree',
+      },
       paddingMM: 4,
     }),
   },
@@ -32,6 +37,7 @@ const services = {
     pieces: () => [],
     materials: () => [],
     quantities: () => ({}),
+    defaultQuantities: () => ({}),
     selectedMaterial: () => '',
     setSelectedMaterial: (material) => selectedMaterials.push(material),
     allPiecesSelected: () => true,
@@ -291,6 +297,23 @@ test('algorithm fields emit their changed value', () => {
   ]);
 });
 
+test('rotation mode changes are forwarded through the config form service', () => {
+  const component = new NestingSidebarComponent();
+
+  component.onConfigChange({ field: 'rotationMode', value: 'quarter-turn' });
+
+  assert.equal(configUpdates.at(-1)[0], 'rotationMode');
+  assertJsonEqual(configUpdates.at(-1)[1], {
+    width: 2.4,
+    height: 1.2,
+    generations: 75,
+    population: 120,
+    mutation: 0.15,
+    padding: 4,
+    rotationMode: 'quarter-turn',
+  });
+});
+
 test('selected files are dispatched and the file input is cleared', () => {
   const component = new FileImportComponent();
   const file = { name: 'parts.dxf' };
@@ -368,22 +391,29 @@ test('valid part quantity updates state and dispatches its command', () => {
   });
 });
 
-test('quantity multiplier applies to visible pieces and resets its input', () => {
+test('quantity multiplier applies to visible pieces without resetting its input', () => {
   services.PartLibraryStateService.filteredPieces = () => [{ code: 'P1' }, { code: 'P2' }];
   services.PartLibraryStateService.quantities = () => ({ P1: 2, P2: 3, P3: 7 });
+  services.PartLibraryStateService.defaultQuantities = () => ({ P1: 2, P2: 3, P3: 7 });
   const component = new FileImportComponent();
   const input = new InputElement({ value: '3' });
 
   component.onQuantityMultiplierChange({ currentTarget: input });
 
-  assert.equal(input.value, '1');
+  assert.equal(input.value, '3');
   assertJsonEqual(bulkQuantityUpdates.at(-1), { P1: 6, P2: 9 });
   assertJsonEqual(dispatchedPartCommands.at(-1), {
     type: 'quantities-change',
     quantities: { P1: 6, P2: 9 },
   });
+  services.PartLibraryStateService.quantities = () => ({ P1: 6, P2: 9, P3: 7 });
+  const secondInput = new InputElement({ value: '4' });
+  component.onQuantityMultiplierChange({ currentTarget: secondInput });
+  assert.equal(secondInput.value, '4');
+  assertJsonEqual(bulkQuantityUpdates.at(-1), { P1: 8, P2: 12 });
   services.PartLibraryStateService.filteredPieces = () => [];
   services.PartLibraryStateService.quantities = () => ({});
+  services.PartLibraryStateService.defaultQuantities = () => ({});
 });
 
 test('quantity multiplier rejects invalid and overflowing values', () => {
@@ -391,25 +421,32 @@ test('quantity multiplier rejects invalid and overflowing values', () => {
   const invalidInput = new InputElement({ value: '' });
   component.onQuantityMultiplierChange({ currentTarget: invalidInput });
   assert.equal(invalidInput.validityReports, 1);
+  const belowMinimumInput = new InputElement({ value: '0' });
+  component.onQuantityMultiplierChange({ currentTarget: belowMinimumInput });
+  assert.equal(belowMinimumInput.validityMessage, 'Enter a whole number between 1 and 500.');
 
   services.PartLibraryStateService.filteredPieces = () => [{ code: 'P1' }];
   services.PartLibraryStateService.quantities = () => ({ P1: 200 });
+  services.PartLibraryStateService.defaultQuantities = () => ({ P1: 200 });
   const overflowInput = new InputElement({ value: '3' });
   component.onQuantityMultiplierChange({ currentTarget: overflowInput });
   assert.equal(overflowInput.value, '1');
-  assert.equal(overflowInput.validityMessage, 'The resulting quantity must be between 0 and 500.');
+  assert.equal(overflowInput.validityMessage, 'The resulting quantity must be between 1 and 500.');
   services.PartLibraryStateService.filteredPieces = () => [];
   services.PartLibraryStateService.quantities = () => ({});
+  services.PartLibraryStateService.defaultQuantities = () => ({});
 });
 
 test('material and focus actions dispatch part-library commands', () => {
   const component = new FileImportComponent();
+  component.quantityMultiplier = '4';
   includedPieceCodes = ['P1'];
   nestingComplete = true;
 
   component.onMaterialChange({ currentTarget: { value: 'Cotton' } });
   component.focusPiece('P1');
 
+  assert.equal(component.quantityMultiplier, '1');
   assert.equal(selectedMaterials.at(-1), 'Cotton');
   assertJsonEqual(dispatchedPartCommands.slice(-2), [
     { type: 'material-change', material: 'Cotton' },

@@ -13,6 +13,7 @@ import { SidebarSectionTitleComponent } from '../../shared/components/sidebar-se
   imports: [SidebarSectionTitleComponent],
 })
 export class FileImportComponent {
+  quantityMultiplier = '1';
   readonly partLibrary = inject(PartLibraryStateService);
   readonly partLibraryCommands = inject(PartLibraryCommandsBridgeService);
   readonly cadUploadCommands = inject(CadUploadCommandsBridgeService);
@@ -29,8 +30,14 @@ export class FileImportComponent {
 
   onMaterialChange(event: Event): void {
     const material = (event.currentTarget as HTMLSelectElement).value;
+    this.quantityMultiplier = '1';
     this.partLibrary.setSelectedMaterial(material);
     this.partLibraryCommands.dispatch({ type: 'material-change', material });
+  }
+
+  onQuantityMultiplierInput(event: Event): void {
+    const input = event.currentTarget as HTMLInputElement;
+    this.quantityMultiplier = input.value;
   }
 
   onAllPiecesSelectedChange(event: Event): void {
@@ -66,31 +73,32 @@ export class FileImportComponent {
     const input = event.currentTarget as HTMLInputElement;
     const multiplier = Number(input.value);
     if (!input.value.trim() || !Number.isSafeInteger(multiplier) ||
-      multiplier < 0 || multiplier > 500) {
-      input.setCustomValidity('Enter a whole number between 0 and 500.');
+      multiplier < 1 || multiplier > 500) {
+      input.setCustomValidity('Enter a whole number between 1 and 500.');
       input.reportValidity();
       input.value = '1';
+      this.quantityMultiplier = '1';
       return;
     }
 
     input.setCustomValidity('');
-    if (multiplier === 1) return;
+    this.quantityMultiplier = String(multiplier);
 
     const quantities: Record<string, number> = {};
     for (const piece of this.partLibrary.filteredPieces()) {
-      const quantity = this.partLibrary.quantities()[piece.code] ?? 1;
-      const multipliedQuantity = quantity * multiplier;
+      const defaultQuantity = this.partLibrary.defaultQuantities()[piece.code] ?? 1;
+      const multipliedQuantity = defaultQuantity * multiplier;
       if (!Number.isSafeInteger(multipliedQuantity) ||
         multipliedQuantity < 0 || multipliedQuantity > 500) {
-        input.setCustomValidity('The resulting quantity must be between 0 and 500.');
+        input.setCustomValidity('The resulting quantity must be between 1 and 500.');
         input.reportValidity();
         input.value = '1';
+        this.quantityMultiplier = '1';
         return;
       }
       quantities[piece.code] = multipliedQuantity;
     }
 
-    input.value = '1';
     if (Object.keys(quantities).length > 0) {
       this.partLibrary.updateQuantities(quantities);
       this.partLibraryCommands.dispatch({ type: 'quantities-change', quantities });

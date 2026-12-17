@@ -67,6 +67,7 @@ test('buildDynamicConfig uses defaults and respects maximum pixel dimensions', a
   assert.equal(DEFAULT_GA_CONFIG.GENERATIONS, 10);
   assert.equal(DEFAULT_GA_CONFIG.ELITISM_COUNT, 2);
   assert.equal(DEFAULT_GA_CONFIG.ROTATION_STEP_DEGREES, 5);
+  assert.equal(DEFAULT_GA_CONFIG.ROTATION_MODE, 'five-degree');
 });
 
 test('buildDynamicConfig preserves aspect ratio within ceil-pixel rounding', async () => {

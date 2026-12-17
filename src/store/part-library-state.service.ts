@@ -26,6 +26,7 @@ export class PartLibraryStateService {
   private readonly currentMaterials = signal<string[]>([]);
   private readonly currentSelectedMaterial = signal('');
   private readonly currentQuantities = signal<Partial<Record<string, number>>>({});
+  private readonly currentDefaultQuantities = signal<Partial<Record<string, number>>>({});
   private readonly currentIncludedPieceCodes = signal<string[]>([]);
   private readonly currentAllPiecesSelected = signal(true);
 
@@ -33,6 +34,7 @@ export class PartLibraryStateService {
   readonly materials = this.currentMaterials.asReadonly();
   readonly selectedMaterial = this.currentSelectedMaterial.asReadonly();
   readonly quantities = this.currentQuantities.asReadonly();
+  readonly defaultQuantities = this.currentDefaultQuantities.asReadonly();
   readonly includedPieceCodes = this.currentIncludedPieceCodes.asReadonly();
   readonly allPiecesSelected = this.currentAllPiecesSelected.asReadonly();
   readonly filteredPieces = computed(() =>
@@ -58,6 +60,7 @@ export class PartLibraryStateService {
     this.currentMaterials.set(uniqueMaterials);
     this.currentSelectedMaterial.set(uniqueMaterials[0]);
     this.currentQuantities.set(quantities);
+    this.currentDefaultQuantities.set({ ...quantities });
     this.currentIncludedPieceCodes.set(pieces.map((piece) => piece.code));
     this.currentAllPiecesSelected.set(true);
 

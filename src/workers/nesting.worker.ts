@@ -3,15 +3,13 @@ import {
   GRID_COLLISION_NESTING_ALGORITHM,
   runGridCollisionNesting,
 } from '../modules/grid-collision-genetic-engine';
-import { GRID_COLLISION_ROTATION_ANGLES } from '../modules/grid-collision-genetic-helpers';
+import { getRotationAnglesForMode } from '../modules/grid-collision-genetic-helpers';
 import {
   createSafeLayout,
 } from '../modules/safe-layout';
 import {
   LEATHER_EDGE_CLEARANCE_MM,
-  LEATHER_FREE_ROTATION_ANGLES,
   LEATHER_NESTING_ALGORITHM,
-  LEATHER_ROTATION_STEP_DEGREES,
   runLeatherFreeRotationNesting,
 } from '../modules/leather-free-rotation-nesting-engine';
 import { SHEET_EDGE_CLEARANCE_MM } from '../modules/sheet-mask';
@@ -141,11 +139,12 @@ function runNestingAlgorithm(context: {
     throw new RangeError(`Unsupported nesting algorithm: ${context.algorithm}`);
   }
 
+  const rotationAngles = getRotationAnglesForMode(context.configProps.GA?.ROTATION_MODE);
   workerScope.postMessage({
     type: 'status_update',
     message: isLeatherNesting
-      ? `Leather GPU free-rotation engine: optimizing the mobile-provided hide boundary with ${LEATHER_FREE_ROTATION_ANGLES.length} rotations at ${LEATHER_ROTATION_STEP_DEGREES}° steps and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`
-      : `Rectangular sheet GPU nesting: ${context.configProps.sheetWidthMM} × ${context.configProps.sheetHeightMM} mm, with ${SHEET_EDGE_CLEARANCE_MM} mm edge clearance.`,
+      ? `Leather GPU nesting: optimizing the mobile-provided hide boundary with ${rotationAngles.length} rotation angles and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`
+      : `Rectangular sheet GPU nesting: ${context.configProps.sheetWidthMM} × ${context.configProps.sheetHeightMM} mm, testing ${rotationAngles.length} rotation angles with ${SHEET_EDGE_CLEARANCE_MM} mm edge clearance.`,
   });
   const onGenerationPreview = (preview: NestingGenerationPreview): void => {
     const totalGenerations = Math.max(
@@ -165,6 +164,7 @@ function runNestingAlgorithm(context: {
       baseParts: context.baseParts,
       configProps: context.configProps,
       signal: context.signal,
+      rotationAngles,
       onGenerationPreview,
     });
   }
@@ -172,7 +172,7 @@ function runNestingAlgorithm(context: {
     baseParts: context.baseParts,
     configProps: context.configProps,
     signal: context.signal,
-    rotationAngles: GRID_COLLISION_ROTATION_ANGLES,
+    rotationAngles,
     partSpacingMM: context.configProps.paddingMM,
     sheetEdgeClearanceMM: SHEET_EDGE_CLEARANCE_MM,
     onGenerationPreview,
@@ -250,9 +250,7 @@ workerScope.onmessage = async ({ data }) => {
       ).values()];
 
       if (newParts.length === 0) {
-        const rotationAngles = algorithm === GRID_COLLISION_NESTING_ALGORITHM
-          ? GRID_COLLISION_ROTATION_ANGLES
-          : LEATHER_FREE_ROTATION_ANGLES;
+        const rotationAngles = getRotationAnglesForMode(configProps.GA?.ROTATION_MODE);
         const blockedParts = sheetParts
         .filter((part) => !getSafeLayoutVariants(
           part,

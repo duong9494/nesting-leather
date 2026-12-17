@@ -12,6 +12,13 @@ async function createRouterHarness() {
     '../modules/grid-collision-genetic-engine': {
       GRID_COLLISION_NESTING_ALGORITHM: 'runGridCollisionNesting',
     },
+    '../modules/grid-collision-genetic-helpers': {
+      getRotationAnglesForMode(mode) {
+        if (mode === 'trigonometric') return [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+        if (mode === 'quarter-turn') return [0, 90, 180, 270];
+        return Array.from({ length: 72 }, (_, index) => index * 5);
+      },
+    },
     '../modules/sheet-mask': {
       SHEET_EDGE_CLEARANCE_MM: 7,
     },
@@ -84,8 +91,16 @@ test('valid hide masks route to the leather free-rotation engine on one sheet', 
   assert.equal(result.message.algorithm, 'runLeatherFreeRotationNesting');
   assert.equal(result.message.singleSheetOnly, true);
   assert.equal(result.message.configProps.sheetMask.length, 4);
-  assert.match(result.status, /72 orientations at 5° steps/);
+  assert.match(result.status, /72 rotation angles/);
   assert.match(result.status, /7 mm edge clearance/);
+});
+
+test('routing preserves selected rotation mode for the worker engine', async () => {
+  const harness = await createRouterHarness();
+  const result = await harness.route({ config: { GA: { ROTATION_MODE: 'quarter-turn' } } });
+
+  assert.equal(result.message.configProps.GA.ROTATION_MODE, 'quarter-turn');
+  assert.match(result.status, /4 rotation angles/);
 });
 
 test('routing selects normal rectangular nesting when no hide is uploaded', async () => {

@@ -23,7 +23,8 @@ export function setupConfigChangeHandler({
       restartNestingAfterInputChange(
         '📐 Sheet dimensions updated. Click Optimize to start nesting.'
       );
-    } else if (field === 'generations' || field === 'population' || field === 'mutation') {
+    } else if (field === 'generations' || field === 'population' ||
+      field === 'mutation' || field === 'rotationMode') {
       restartNestingAfterInputChange(
         '🧬 Optimization settings updated. Click Optimize to start nesting.'
       );

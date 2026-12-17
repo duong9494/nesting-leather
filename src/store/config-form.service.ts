@@ -87,6 +87,19 @@ export class ConfigFormService {
         paddingMM,
         paddingPX: Math.max(1, Math.ceil(paddingMM * currentConfig.CURRENT_SCALE)),
       });
+    } else if (field === 'rotationMode') {
+      if (values.rotationMode !== 'five-degree' &&
+          values.rotationMode !== 'trigonometric' &&
+          values.rotationMode !== 'quarter-turn') {
+        throw new RangeError(`Unsupported rotation mode: ${values.rotationMode}`);
+      }
+      this.configState.setConfig({
+        ...currentConfig,
+        GA: {
+          ...currentConfig.GA,
+          ROTATION_MODE: values.rotationMode,
+        },
+      });
     }
 
     this.configFormCommands.dispatch(field, values);

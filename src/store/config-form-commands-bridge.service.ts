@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import type { RotationMode } from './config-defaults';
 
 export type ConfigFormField =
   | 'sheetWidth'
@@ -6,7 +7,8 @@ export type ConfigFormField =
   | 'generations'
   | 'population'
   | 'mutation'
-  | 'padding';
+  | 'padding'
+  | 'rotationMode';
 
 export interface ConfigFormValues {
   width: number;
@@ -15,6 +17,7 @@ export interface ConfigFormValues {
   population: number;
   mutation: number;
   padding: number;
+  rotationMode?: RotationMode;
 }
 
 @Injectable({ providedIn: 'root' })

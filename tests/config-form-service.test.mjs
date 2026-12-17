@@ -174,6 +174,23 @@ for (const [name, field, values, verify] of [
       assert.equal(config.sheetWidthMM, 1500);
     },
   ],
+  [
+    'rotation mode updates the config used by the next engine run',
+    'rotationMode',
+    {
+      width: 1.5,
+      height: 3,
+      generations: 10,
+      population: 16,
+      mutation: 0.35,
+      padding: 3,
+      rotationMode: 'quarter-turn',
+    },
+    (config) => {
+      assert.equal(config.GA.ROTATION_MODE, 'quarter-turn');
+      assert.equal(config.GA.ROTATION_STEP_DEGREES, 5);
+    },
+  ],
 ]) {
   test(`ConfigFormService ${name}`, async () => {
     const harness = await createConfigFormService();

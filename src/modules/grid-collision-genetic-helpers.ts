@@ -3,6 +3,7 @@ import type {
     RasterizedPart,
     RotationAngle,
 } from '../workers/nesting-contracts';
+import type { RotationMode } from '../store/config-defaults';
 
 export const GRID_COLLISION_ROTATION_ANGLES: RotationAngle[] =
     Array.from({ length: 72 }, (_, index) => index * 5);
@@ -96,6 +97,14 @@ export function createRotationAngles(rotationStepDegrees: number): RotationAngle
         ? Math.max(1, Math.min(5, Math.trunc(rotationStepDegrees)))
         : 5;
     return Array.from({ length: Math.floor(360 / step) }, (_, index) => index * step);
+}
+
+export function getRotationAnglesForMode(mode: RotationMode | undefined): RotationAngle[] {
+    if (mode === 'trigonometric') {
+        return [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+    }
+    if (mode === 'quarter-turn') return [0, 90, 180, 270];
+    return [...GRID_COLLISION_ROTATION_ANGLES];
 }
 
 export function getRasterizedVariant(

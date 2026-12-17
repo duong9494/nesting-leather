@@ -1,10 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { ConfigStateService } from '../../store/config-state.service';
 import { ConfigFormService } from '../../store/config-form.service';
-import {
-  type ConfigFormValues,
-  type ConfigFormField,
-} from '../../store/config-form-commands-bridge.service';
+import type { ConfigFormValues } from '../../store/config-form-commands-bridge.service';
 import type { ConfigFieldChange } from './models/config-field-change';
 import { NestingAlgorithmSettingsComponent } from './algorithm-settings/nesting-algorithm-settings.component';
 import { FileImportComponent } from './file-import/file-import.component';
@@ -29,6 +26,19 @@ export class NestingSidebarComponent {
 
   onConfigChange({ field, value }: ConfigFieldChange): void {
     const config = this.configState.config();
+    if (field === 'rotationMode') {
+      this.configFormService.update(field, {
+        width: config.sheetWidthMM / 1000,
+        height: config.sheetHeightMM / 1000,
+        generations: config.GA.GENERATIONS,
+        population: config.GA.POPULATION_SIZE,
+        mutation: config.GA.MUTATION_RATE,
+        padding: config.paddingMM,
+        rotationMode: value,
+      });
+      return;
+    }
+
     const values: ConfigFormValues = {
       width: config.sheetWidthMM / 1000,
       height: config.sheetHeightMM / 1000,
@@ -37,15 +47,26 @@ export class NestingSidebarComponent {
       mutation: config.GA.MUTATION_RATE,
       padding: config.paddingMM,
     };
-    const valueByField: Record<ConfigFormField, keyof ConfigFormValues> = {
-      sheetWidth: 'width',
-      sheetHeight: 'height',
-      generations: 'generations',
-      population: 'population',
-      mutation: 'mutation',
-      padding: 'padding',
-    };
-    values[valueByField[field]] = value;
+    switch (field) {
+      case 'sheetWidth':
+        values.width = value;
+        break;
+      case 'sheetHeight':
+        values.height = value;
+        break;
+      case 'generations':
+        values.generations = value;
+        break;
+      case 'population':
+        values.population = value;
+        break;
+      case 'mutation':
+        values.mutation = value;
+        break;
+      case 'padding':
+        values.padding = value;
+        break;
+    }
     this.configFormService.update(field, values);
   }
 }

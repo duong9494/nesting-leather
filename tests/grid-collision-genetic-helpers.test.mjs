@@ -34,6 +34,7 @@ test('mask-aware fitness prefers layouts that use less hide for the same pattern
 test('GPU nesting budgets scale population and generations by part count', () => {
   const {
     createRotationAngles,
+    getRotationAnglesForMode,
     getEffectiveGpuGenerationCount,
     getEffectiveGpuPopulationSize,
   } = module.exports;
@@ -48,6 +49,12 @@ test('GPU nesting budgets scale population and generations by part count', () =>
   assert.equal(createRotationAngles(5).length, 72);
   assert.equal(createRotationAngles(90).length, 72);
   assert.deepEqual(Array.from(createRotationAngles(5).slice(0, 4)), [0, 5, 10, 15]);
+  assert.equal(getRotationAnglesForMode('five-degree').length, 72);
+  assert.deepEqual(
+    Array.from(getRotationAnglesForMode('trigonometric')),
+    [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330]
+  );
+  assert.deepEqual(Array.from(getRotationAnglesForMode('quarter-turn')), [0, 90, 180, 270]);
 });
 
 test('GA evolution preserves elitism and chromosome part permutations', () => {

@@ -1,6 +1,6 @@
 import type { ConfigFormField } from '../../../store/config-form-commands-bridge.service';
+import type { RotationMode } from '../../../store/config-defaults';
 
-export interface ConfigFieldChange {
-  field: ConfigFormField;
-  value: number;
-}
+export type ConfigFieldChange =
+  | { field: Exclude<ConfigFormField, 'rotationMode'>; value: number }
+  | { field: 'rotationMode'; value: RotationMode };

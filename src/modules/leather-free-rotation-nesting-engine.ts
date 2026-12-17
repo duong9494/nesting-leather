@@ -4,6 +4,7 @@ import {
   LEATHER_EDGE_CLEARANCE_MM,
   resizeSheetMask,
 } from './sheet-mask';
+import type { RotationAngle } from '../workers/nesting-contracts';
 import type {
   NestingConfig,
   NestingPart,
@@ -19,6 +20,7 @@ interface LeatherFreeRotationOptions {
   baseParts: NestingPart[];
   configProps: NestingConfig;
   signal: AbortSignal;
+  rotationAngles?: RotationAngle[];
   onGenerationPreview?: (preview: NestingGenerationPreview) => void;
 }
 
@@ -32,6 +34,7 @@ export async function runLeatherFreeRotationNesting(
     baseParts,
     configProps,
     signal,
+    rotationAngles = LEATHER_FREE_ROTATION_ANGLES,
     onGenerationPreview,
   }: LeatherFreeRotationOptions
 ): Promise<NestingEngineResult> {
@@ -75,7 +78,7 @@ export async function runLeatherFreeRotationNesting(
       sheetMaskInsetMM: LEATHER_EDGE_CLEARANCE_MM,
     },
     signal,
-    rotationAngles: LEATHER_FREE_ROTATION_ANGLES,
+    rotationAngles,
     randomizeRotations: true,
     sheetEdgeClearanceMM: 0,
     partSpacingMM: configProps.paddingMM,

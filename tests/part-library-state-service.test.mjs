@@ -71,12 +71,14 @@ test('imported pieces update library signals and normalize material quantities',
   assert.deepEqual(JSON.parse(JSON.stringify(state.materials())), ['Cotton', 'Default']);
   assert.equal(state.selectedMaterial(), 'Cotton');
   assert.deepEqual(JSON.parse(JSON.stringify(state.quantities())), { P1: 3, P2: 1, P3: 1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.defaultQuantities())), { P1: 3, P2: 1, P3: 1 });
   assert.deepEqual(JSON.parse(JSON.stringify(state.includedPieceCodes())), ['P1', 'P2', 'P3']);
   assert.equal(state.allPiecesSelected(), true);
 
   state.setSelectedMaterial('Default');
   state.setQuantity('P2', 4);
   state.updateQuantities({ P2: 5, P3: 2 });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.defaultQuantities())), { P1: 3, P2: 1, P3: 1 });
   state.setAllPiecesSelected(false);
   assert.deepEqual(JSON.parse(JSON.stringify(state.includedPieceCodes())), []);
   state.setPieceIncluded('P2', false);

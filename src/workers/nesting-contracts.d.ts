@@ -1,3 +1,5 @@
+import type { RotationMode } from '../store/config-defaults';
+
 export type RotationAngle = number;
 
 export type NestingContourPoint =
@@ -80,6 +82,7 @@ export interface NestingConfig {
     PROFILE?: boolean;
     GRAVITY_WEIGHT?: number;
     ROTATION_STEP_DEGREES?: number;
+    ROTATION_MODE?: RotationMode;
   };
   sheetWidthMM?: number;
   sheetHeightMM?: number;

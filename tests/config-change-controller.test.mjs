@@ -60,7 +60,7 @@ test('sheet dimension changes clear results, refit camera, and request a new nes
 test('GA settings request a new run without clearing placements', async () => {
   const harness = await createHarness();
 
-  for (const field of ['generations', 'population', 'mutation']) {
+  for (const field of ['generations', 'population', 'mutation', 'rotationMode']) {
     harness.events.length = 0;
     harness.configFormCommandsBridge.dispatch(field);
     assert.deepEqual(harness.events, [

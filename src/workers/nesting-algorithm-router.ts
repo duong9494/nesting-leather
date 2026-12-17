@@ -2,11 +2,10 @@ import type { NestingConfig } from '../store/config-defaults';
 import type { NestingDataEntity } from '../store/application-runtime-state';
 import {
   LEATHER_EDGE_CLEARANCE_MM,
-  LEATHER_FREE_ROTATION_ANGLES,
   LEATHER_NESTING_ALGORITHM,
-  LEATHER_ROTATION_STEP_DEGREES,
 } from '../modules/leather-free-rotation-nesting-engine';
 import { GRID_COLLISION_NESTING_ALGORITHM } from '../modules/grid-collision-genetic-engine';
+import { getRotationAnglesForMode } from '../modules/grid-collision-genetic-helpers';
 import { SHEET_EDGE_CLEARANCE_MM } from '../modules/sheet-mask';
 
 export async function autoRouteNestingAlgorithm(
@@ -43,8 +42,8 @@ export async function autoRouteNestingAlgorithm(
 
   if (hasLeatherMask) {
     setStatus(
-      `Leather free-rotation nesting: ${LEATHER_FREE_ROTATION_ANGLES.length} orientations at ` +
-      `${LEATHER_ROTATION_STEP_DEGREES}° steps with ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance.`
+      `Leather nesting: ${getRotationAnglesForMode(config.GA?.ROTATION_MODE).length} rotation angles ` +
+      `with ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance.`
     );
   } else {
     setStatus(

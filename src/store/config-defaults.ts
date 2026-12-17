@@ -6,7 +6,10 @@ export interface GeneticAlgorithmConfig {
   GRAVITY_WEIGHT: number;
   PROFILE: boolean;
   ROTATION_STEP_DEGREES: number;
+  ROTATION_MODE: RotationMode;
 }
+
+export type RotationMode = 'five-degree' | 'trigonometric' | 'quarter-turn';
 
 export interface NestingConfig {
   MAX_PIXEL_LIMIT: number;
@@ -54,6 +57,7 @@ export const DEFAULT_GA_CONFIG: GeneticAlgorithmConfig = {
   GRAVITY_WEIGHT: 0.15,
   PROFILE: true,
   ROTATION_STEP_DEGREES: 5,
+  ROTATION_MODE: 'five-degree',
 };
 
 /**

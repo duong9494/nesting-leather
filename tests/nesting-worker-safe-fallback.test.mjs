@@ -50,6 +50,11 @@ async function createWorkerHarness({ partsPerSheet = Infinity } = {}) {
     },
     '../modules/grid-collision-genetic-helpers': {
       GRID_COLLISION_ROTATION_ANGLES: [0, 90, 180, 270],
+      getRotationAnglesForMode(mode) {
+        if (mode === 'trigonometric') return [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+        if (mode === 'quarter-turn') return [0, 90, 180, 270];
+        return [0, 90, 180, 270];
+      },
     },
     '../modules/sheet-mask': { SHEET_EDGE_CLEARANCE_MM: 7 },
     '../modules/leather-free-rotation-nesting-engine': leatherEngine,
@@ -166,6 +171,24 @@ test('worker uses standard grid-collision nesting for a rectangular sheet', asyn
   assert.equal(harness.gridEngineCalls[0].sheetEdgeClearanceMM, 7);
   assert.equal(completion.algorithm, 'runGridCollisionNesting');
   assert.equal(completion.result.parts.length, 1);
+});
+
+test('worker passes the selected rotation angles to both nesting engines', async () => {
+  const harness = await createWorkerHarness();
+  harness.configProps.GA.ROTATION_MODE = 'trigonometric';
+
+  await harness.run('runLeatherFreeRotationNesting', [{ uid: 'leather-part' }]);
+  assert.deepEqual(
+    harness.engineCalls[0].rotationAngles,
+    [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330]
+  );
+
+  harness.configProps.sheetMask = undefined;
+  await harness.run('runGridCollisionNesting', [{ uid: 'grid-part' }]);
+  assert.deepEqual(
+    harness.gridEngineCalls[0].rotationAngles,
+    [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330]
+  );
 });
 
 test('worker reports removed algorithms as unsupported instead of routing to another engine', async () => {

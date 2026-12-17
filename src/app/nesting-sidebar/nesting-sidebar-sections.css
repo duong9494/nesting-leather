@@ -22,6 +22,7 @@
 }
 
 .material-field select:focus,
+.rotation-mode-field select:focus,
 .pieces-list input[type="number"]:focus {
   border-color: #556b2f;
   outline: none;
@@ -80,6 +81,27 @@
 }
 
 .material-field select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  background: #fff;
+  color: #1e293b;
+}
+
+.rotation-mode-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rotation-mode-field select {
   width: 100%;
   min-width: 0;
   height: 34px;

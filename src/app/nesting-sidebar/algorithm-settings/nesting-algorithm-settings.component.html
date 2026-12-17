@@ -18,5 +18,18 @@
       [disabled]="!configFormService.ready()"
       (valueChange)="onConfigChange('padding', $event)"
     />
+    <label class="rotation-mode-field" for="rotationModeSelect">
+      <span>Rotation Mode</span>
+      <select
+        id="rotationModeSelect"
+        [value]="config().GA.ROTATION_MODE"
+        [disabled]="!configFormService.ready()"
+        (change)="onRotationModeChange($event)"
+      >
+        <option value="five-degree">5° steps</option>
+        <option value="trigonometric">Basic</option>
+        <option value="quarter-turn">90° steps</option>
+      </select>
+    </label>
   </div>
 </section>
