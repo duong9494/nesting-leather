@@ -14,6 +14,7 @@ const calls = {
   nestingOptions: [],
   previews: [],
   refinements: [],
+  beamSearches: [],
   onRefine: null,
 };
 const { outputText } = ts.transpileModule(readFileSync(engineUrl, 'utf8'), {
@@ -126,6 +127,15 @@ await engineModule.link((specifier) => {
     }, { context: engineContext });
   }
 
+  if (specifier === './bounded-placement-beam') {
+    return new vm.SyntheticModule(['runBoundedPlacementBeam'], function initializeBeamSearchMock() {
+      this.setExport('runBoundedPlacementBeam', async (options) => {
+        calls.beamSearches.push(options);
+        return null;
+      });
+    }, { context: engineContext });
+  }
+
   throw new Error(`Unexpected dependency: ${specifier}`);
 });
 
@@ -140,6 +150,7 @@ function resetCalls() {
   calls.nestingOptions.length = 0;
   calls.previews.length = 0;
   calls.refinements.length = 0;
+  calls.beamSearches.length = 0;
   calls.onRefine = null;
 }
 
@@ -240,7 +251,7 @@ test('Grid Collision randomizes free-rotation genes from the full supplied angle
   assert.equal(calls.nestAttempts[1].rotation % 5, 0);
 });
 
-test('Grid Collision keeps 72 rotation angles from increasing configured generation count', async () => {
+test('Grid Collision early stopping still evaluates 72-angle sets within the generation budget', async () => {
   resetCalls();
   await runGridCollisionNesting({
     baseParts: [{ uid: 'part' }],
@@ -253,7 +264,9 @@ test('Grid Collision keeps 72 rotation angles from increasing configured generat
     },
   });
 
-  assert.equal(calls.previews.length, 20);
+  assert(calls.previews.length > 0);
+  assert(calls.previews.length <= 20);
+  assert(calls.previews.every((preview) => preview.rotationAngles.length === 72));
 });
 
 test('Grid Collision refines unique finalists after all coarse generations', async () => {
@@ -351,6 +364,38 @@ test('Grid Collision applies the configured part spacing in raster pixels', asyn
   });
 
   assert.equal(calls.nestingOptions[0].partClearancePX, 2);
+});
+
+test('Grid Collision runs bounded placement search on its best coarse chromosome', async () => {
+  resetCalls();
+  const configProps = createConfig({ GENERATIONS: 1, POPULATION_SIZE: 1 });
+  configProps.sheetMask = new Uint8Array(configProps.widthPX * configProps.heightPX).fill(1);
+  await runGridCollisionNesting({
+    baseParts: [{ uid: 'part-1' }, { uid: 'part-2' }],
+    configProps,
+    signal: new AbortController().signal,
+    partSpacingMM: 1.5,
+    sheetEdgeClearanceMM: 3,
+  });
+
+  assert.equal(calls.beamSearches.length, 1);
+  assert.equal(calls.beamSearches[0].entries.length, 2);
+  assert.equal(calls.beamSearches[0].sheetMask, configProps.sheetMask);
+  assert.equal(calls.beamSearches[0].sheetPaddingPX, 3);
+  assert.equal(calls.beamSearches[0].partClearancePX, 2);
+});
+
+test('Grid Collision stops after six generations without a better layout', async () => {
+  resetCalls();
+  await runGridCollisionNesting({
+    baseParts: [{ uid: 'part-1' }, { uid: 'part-2' }],
+    configProps: createConfig({ GENERATIONS: 30, POPULATION_SIZE: 2 }),
+    signal: new AbortController().signal,
+    rotationAngles: [0],
+    onGenerationPreview: (preview) => calls.previews.push(preview),
+  });
+
+  assert.equal(calls.previews.length, 7);
 });
 
 test('Grid Collision forwards the leather mask dimensions to the shared GPU sheet', async () => {

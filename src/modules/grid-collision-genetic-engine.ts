@@ -1,5 +1,6 @@
 import { rasterizeJsonPiece } from './json-rasterizer';
 import { refineNestingAtFineResolution } from './fine-resolution-nesting';
+import { runBoundedPlacementBeam } from './bounded-placement-beam';
 import * as pool from './webgpu-buffer-pool';
 import {
     collectActivePartWordCoordinates,
@@ -48,6 +49,7 @@ export const GRID_COLLISION_NESTING_ALGORITHM = 'runGridCollisionNesting';
 const DEFAULT_MUTATION_RATE = 0.35;
 const MAIN_THREAD_YIELD_INTERVAL = 16;
 const FINE_REFINEMENT_CANDIDATE_LIMIT = 3;
+const EARLY_STOPPING_PATIENCE = 6;
 
 interface PartPlacement {
     x: number;
@@ -237,6 +239,7 @@ export async function runGridCollisionNesting({
         }
     };
 
+    let generationsWithoutImprovement = 0;
     for (let gen = 1; gen <= MAX_GENERATIONS; gen++) {
         if (signal?.aborted) break;
         const generationRotationAngles = rotationSchedule[(gen - 1) % rotationSchedule.length];
@@ -258,6 +261,7 @@ export async function runGridCollisionNesting({
         };
         let bestIndividualInGen: ScoredIndividual | null = null;
         let maxFitnessInGen = Number.NEGATIVE_INFINITY;
+        let generationImproved = false;
         const evaluatedPopulation: ScoredIndividual[] = [];
 
         for (let pop = 0; pop < populationSize; pop++) {
@@ -464,6 +468,7 @@ export async function runGridCollisionNesting({
             if (bestIndividualInGen.fitnessScore > bestGlobalResult.fitnessScore) {
                 bestGlobalResult = candidate;
                 bestResultByRotation.set(rotationKey, bestGlobalResult);
+                generationImproved = true;
             }
         }
 
@@ -478,6 +483,43 @@ export async function runGridCollisionNesting({
             });
         }
         await yieldToMainThread();
+        generationsWithoutImprovement = generationImproved
+            ? 0
+            : generationsWithoutImprovement + 1;
+        if (gen >= rotationSchedule.length &&
+            generationsWithoutImprovement >= EARLY_STOPPING_PATIENCE) {
+            break;
+        }
+    }
+    if (signal?.aborted) return { parts: [], bestGen: 1 };
+    const coarseBestResult = getBestResult(bestResultByRotation.values());
+    let beamBestResult: ScoredNestingResult | null = null;
+    if (coarseBestResult.chromosome && coarseBestResult.chromosome.length > 1) {
+        const beamResult = await runBoundedPlacementBeam({
+            entries: coarseBestResult.chromosome.map((gene) => ({
+                part: gene.part,
+                rasterizedPart: getRasterizedVariant(
+                    rasterizedPartCache,
+                    gene.part,
+                    gene.rotation
+                ),
+            })),
+            width: widthPX,
+            height: heightPX,
+            sheetPaddingPX: Math.ceil(sheetEdgeClearance * CURRENT_SCALE),
+            partClearancePX,
+            sheetMask: configProps.sheetMask,
+            signal,
+        });
+        if (signal?.aborted) return { parts: [], bestGen: 1 };
+        if (beamResult) {
+            beamBestResult = {
+                ...coarseBestResult,
+                parts: beamResult.parts,
+                fitnessScore: beamResult.fitnessScore,
+                totalPlaced: beamResult.totalPlaced,
+            };
+        }
     }
     const fineResultByRotation = new Map<string, ScoredNestingResult>();
     for (const [rotationKey, candidates] of fineCandidatesByRotation) {
@@ -506,6 +548,7 @@ export async function runGridCollisionNesting({
         }
     }
     const bestResult = [
+        ...(beamBestResult ? [beamBestResult] : []),
         ...fineResultByRotation.values(),
         ...bestResultByRotation.values(),
     ].reduce(
