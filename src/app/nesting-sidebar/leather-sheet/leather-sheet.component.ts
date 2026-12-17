@@ -18,6 +18,10 @@ import {
   type LeatherImageScanResult,
 } from '../../../modules/leather-image-scan';
 import { loadOpenCv } from '../../../modules/opencv-runtime';
+import {
+  excludeDefectRegionsFromMask,
+  type LeatherDefectPoint,
+} from '../../../modules/leather-defect-mask';
 
 @Component({
   selector: 'cad-leather-sheet',
@@ -43,6 +47,13 @@ export class LeatherSheetComponent implements OnDestroy {
   cameraAlignment: LeatherCameraAlignment | null = null;
   referenceMode: Exclude<LeatherReferenceMode, 'a4' | 'color-swatch'> = 'corner-markers';
   foregroundPolarity: LeatherForegroundPolarity = 'dark';
+  defectRegions: LeatherDefectPoint[][] = [];
+  activeDefectPoints: LeatherDefectPoint[] = [];
+  defectDrawingEnabled = false;
+  defectEditorOpen = false;
+  defectZoom = 1;
+  defectPanX = 0;
+  defectPanY = 0;
   referenceWidthMM = 1000;
   referenceHeightMM = 700;
   private disposed = false;
@@ -50,6 +61,13 @@ export class LeatherSheetComponent implements OnDestroy {
   private alignmentCanvas: HTMLCanvasElement | null = null;
   private alignmentChecking = false;
   private alignmentGeneration = 0;
+  private panStart: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    panX: number;
+    panY: number;
+  } | null = null;
 
   get hasBoundary(): boolean {
     const config = this.configState.config();
@@ -259,6 +277,7 @@ export class LeatherSheetComponent implements OnDestroy {
   private selectImage(file: File | null): void {
     this.selectedFile = file;
     this.scanOutput = null;
+    this.resetDefectRegions();
     this.revokePreviewUrl();
     this.status = this.selectedFile
       ? 'Image selected. Processing will stay on this device.'
@@ -270,6 +289,7 @@ export class LeatherSheetComponent implements OnDestroy {
     if (value === 'corner-markers' || value === 'square-reference') {
       this.referenceMode = value;
       this.scanOutput = null;
+      this.resetDefectRegions();
     }
   }
 
@@ -278,6 +298,7 @@ export class LeatherSheetComponent implements OnDestroy {
     if (value === 'dark' || value === 'light') {
       this.foregroundPolarity = value;
       this.scanOutput = null;
+      this.resetDefectRegions();
     }
   }
 
@@ -287,6 +308,145 @@ export class LeatherSheetComponent implements OnDestroy {
     if (axis === 'width') this.referenceWidthMM = value;
     else this.referenceHeightMM = value;
     this.scanOutput = null;
+    this.resetDefectRegions();
+  }
+
+  startDefectRegion(): void {
+    if (!this.scanOutput) return;
+    this.activeDefectPoints = [];
+    this.defectDrawingEnabled = true;
+    this.defectEditorOpen = true;
+    this.resetDefectView();
+    this.status = 'Tap or click the leather image to add points around a defect.';
+  }
+
+  cancelDefectRegion(): void {
+    this.activeDefectPoints = [];
+  }
+
+  closeDefectEditor(): void {
+    this.activeDefectPoints = [];
+    this.defectDrawingEnabled = false;
+    this.defectEditorOpen = false;
+    this.panStart = null;
+  }
+
+  setDefectTool(tool: 'draw' | 'pan'): void {
+    this.defectDrawingEnabled = tool === 'draw';
+    this.panStart = null;
+  }
+
+  toSvgPoints(points: LeatherDefectPoint[]): string {
+    return points.map(({ x, y }) => `${x},${y}`).join(' ');
+  }
+
+  get defectViewTransform(): string {
+    return `translate(${this.defectPanX} ${this.defectPanY}) scale(${this.defectZoom})`;
+  }
+
+  get defectPointRadius(): number {
+    const shortestEdge = Math.min(
+      this.scanOutput?.previewWidth || 0,
+      this.scanOutput?.previewHeight || 0
+    );
+    return Math.max(12, shortestEdge * 0.018);
+  }
+
+  addDefectPoint(event: MouseEvent): void {
+    if (!this.defectDrawingEnabled || !this.scanOutput) return;
+    const svg = event.currentTarget as SVGSVGElement;
+    const viewPoint = this.toSvgPoint(event, svg);
+    if (!viewPoint) return;
+    const imagePoint = {
+      x: (viewPoint.x - this.defectPanX) / this.defectZoom,
+      y: (viewPoint.y - this.defectPanY) / this.defectZoom,
+    };
+    if (imagePoint.x < 0 || imagePoint.y < 0 ||
+        imagePoint.x > this.scanOutput.previewWidth ||
+        imagePoint.y > this.scanOutput.previewHeight) return;
+    this.activeDefectPoints = [...this.activeDefectPoints, imagePoint];
+  }
+
+  zoomIn(): void {
+    this.zoomDefectView(this.defectZoom * 1.25);
+  }
+
+  zoomOut(): void {
+    this.zoomDefectView(this.defectZoom / 1.25);
+  }
+
+  resetDefectView(): void {
+    this.defectZoom = 1;
+    this.defectPanX = 0;
+    this.defectPanY = 0;
+  }
+
+  onDefectZoomWheel(event: WheelEvent): void {
+    event.preventDefault();
+    const svg = event.currentTarget as SVGSVGElement;
+    const point = this.toSvgPoint(event, svg);
+    if (!point) return;
+    this.zoomDefectView(
+      this.defectZoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15),
+      point.x,
+      point.y
+    );
+  }
+
+  startPanning(event: PointerEvent): void {
+    if (this.defectDrawingEnabled) return;
+    const svg = event.currentTarget as SVGSVGElement;
+    const point = this.toSvgPoint(event, svg);
+    if (!point) return;
+    event.preventDefault();
+    svg.setPointerCapture(event.pointerId);
+    this.panStart = {
+      pointerId: event.pointerId,
+      startX: point.x,
+      startY: point.y,
+      panX: this.defectPanX,
+      panY: this.defectPanY,
+    };
+  }
+
+  panImage(event: PointerEvent): void {
+    if (!this.panStart || event.pointerId !== this.panStart.pointerId) return;
+    const svg = event.currentTarget as SVGSVGElement;
+    const point = this.toSvgPoint(event, svg);
+    if (!point) return;
+    this.defectPanX = this.panStart.panX + point.x - this.panStart.startX;
+    this.defectPanY = this.panStart.panY + point.y - this.panStart.startY;
+  }
+
+  stopPanning(event: PointerEvent): void {
+    if (!this.panStart || event.pointerId !== this.panStart.pointerId) return;
+    const svg = event.currentTarget as SVGSVGElement;
+    if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
+    this.panStart = null;
+  }
+
+  finishDefectRegion(): void {
+    if (this.activeDefectPoints.length < 3) {
+      this.status = 'Add at least three points to finish a defect region.';
+      return;
+    }
+    this.defectRegions = [...this.defectRegions, this.activeDefectPoints];
+    this.activeDefectPoints = [];
+    this.status = `${this.defectRegions.length} defect region(s) marked. They will be excluded from nesting.`;
+  }
+
+  undoDefectPoint(): void {
+    this.activeDefectPoints = this.activeDefectPoints.slice(0, -1);
+  }
+
+  undoDefectRegion(): void {
+    this.defectRegions = this.defectRegions.slice(0, -1);
+  }
+
+  clearDefectRegions(): void {
+    this.defectRegions = [];
+    this.activeDefectPoints = [];
+    this.status = 'Defect regions cleared.';
   }
 
   async scanLeather(): Promise<void> {
@@ -314,6 +474,7 @@ export class LeatherSheetComponent implements OnDestroy {
 
     this.scanning = true;
     this.scanOutput = null;
+    this.resetDefectRegions();
     this.status = 'Preparing local image processing...';
     try {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -348,6 +509,10 @@ export class LeatherSheetComponent implements OnDestroy {
   applyDetectedBoundary(): void {
     const result = this.scanOutput;
     if (!result) return;
+    if (this.defectEditorOpen) {
+      this.status = 'Close the defect editor before applying the scanned boundary.';
+      return;
+    }
     if (!this.configFormService.ready()) {
       this.status = 'Wait for the nesting controls to finish initializing.';
       return;
@@ -362,8 +527,29 @@ export class LeatherSheetComponent implements OnDestroy {
 
     const current = this.configState.config();
     const nextConfig = buildDynamicConfig(result.widthMM, result.heightMM);
+    const maskRegions = this.defectRegions.map((region) =>
+      region.map(({ x, y }) => ({
+        x: x - result.maskOffsetX,
+        y: y - result.maskOffsetY,
+      }))
+    );
+    const maskData = excludeDefectRegionsFromMask(
+      result.mask,
+      result.maskWidth,
+      result.maskHeight,
+      maskRegions
+    );
+    const originalPixelCount = result.mask.reduce((total, pixel) => total + (pixel ? 1 : 0), 0);
+    const usablePixelCount = maskData.reduce((total, pixel) => total + (pixel ? 1 : 0), 0);
+    if (usablePixelCount === 0) {
+      this.status = 'Every detected leather pixel is marked as defective. Clear or adjust the defect regions before applying.';
+      return;
+    }
+    const usableAreaMM2 = originalPixelCount > 0
+      ? result.areaMM2 * usablePixelCount / originalPixelCount
+      : 0;
     const sheetMaskSource = {
-      data: result.mask,
+      data: maskData,
       width: result.maskWidth,
       height: result.maskHeight,
       widthMM: result.widthMM,
@@ -384,8 +570,10 @@ export class LeatherSheetComponent implements OnDestroy {
     );
     this.configState.setConfig(nextConfig);
     this.canvasCommands.dispatch({ type: 'refresh-sheet' });
+    const excludedCount = originalPixelCount - usablePixelCount;
     this.status = `Leather boundary applied (${result.widthMM.toFixed(1)} × ` +
-      `${result.heightMM.toFixed(1)} mm, ${result.areaMM2.toFixed(0)} mm²).`;
+      `${result.heightMM.toFixed(1)} mm, ${usableAreaMM2.toFixed(0)} mm²` +
+      `${excludedCount > 0 ? `, ${excludedCount} defect pixels excluded` : ''}).`;
   }
 
   clearLeather(): void {
@@ -418,6 +606,42 @@ export class LeatherSheetComponent implements OnDestroy {
     if (!this.previewUrl) return;
     URL.revokeObjectURL(this.previewUrl);
     this.previewUrl = null;
+  }
+
+  private resetDefectRegions(): void {
+    this.defectRegions = [];
+    this.activeDefectPoints = [];
+    this.defectDrawingEnabled = false;
+    this.defectEditorOpen = false;
+    this.resetDefectView();
+    this.panStart = null;
+  }
+
+  private zoomDefectView(nextZoom: number, anchorX?: number, anchorY?: number): void {
+    const zoom = Math.max(1, Math.min(8, nextZoom));
+    if (zoom === 1) {
+      this.resetDefectView();
+      return;
+    }
+    const centerX = anchorX ?? (this.scanOutput?.previewWidth || 0) / 2;
+    const centerY = anchorY ?? (this.scanOutput?.previewHeight || 0) / 2;
+    const imageX = (centerX - this.defectPanX) / this.defectZoom;
+    const imageY = (centerY - this.defectPanY) / this.defectZoom;
+    this.defectZoom = zoom;
+    this.defectPanX = centerX - imageX * zoom;
+    this.defectPanY = centerY - imageY * zoom;
+  }
+
+  private toSvgPoint(
+    event: MouseEvent | PointerEvent | WheelEvent,
+    svg: SVGSVGElement
+  ): DOMPoint | null {
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return null;
+    const pointer = svg.createSVGPoint();
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    return pointer.matrixTransform(matrix.inverse());
   }
 
 }

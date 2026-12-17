@@ -240,6 +240,10 @@ test('OpenCV detects ArUco outer borders despite internal code cells', () => {
 
   assert.ok(result.maskWidth > 0);
   assert.ok(result.maskHeight > 0);
+  assert.ok(result.maskOffsetX >= 0);
+  assert.ok(result.maskOffsetY >= 0);
+  assert.ok(result.maskOffsetX + result.maskWidth <= result.previewWidth);
+  assert.ok(result.maskOffsetY + result.maskHeight <= result.previewHeight);
   assert.ok(result.widthMM > 0 && result.widthMM < 210);
   assert.ok(result.heightMM > 0 && result.heightMM < 300);
   assert.ok(result.areaMM2 > 0);

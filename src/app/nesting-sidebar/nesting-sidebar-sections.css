@@ -304,6 +304,171 @@
   margin-top: 10px;
 }
 
+.leather-defect-preview {
+  position: relative;
+  width: 100%;
+}
+
+.leather-defect-preview img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  background: #f8fafc;
+}
+
+.leather-defect-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.leather-defect-overlay.drawing {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.leather-defect-overlay polygon {
+  vector-effect: non-scaling-stroke;
+  fill: rgb(239 68 68 / 28%);
+  stroke: #dc2626;
+  stroke-width: 5px;
+}
+
+.leather-defect-overlay polyline {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: #dc2626;
+  stroke-width: 5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.leather-defect-overlay circle {
+  vector-effect: non-scaling-stroke;
+  fill: #fff;
+  stroke: #dc2626;
+  stroke-width: 4px;
+}
+
+.leather-defect-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.leather-defect-controls .leather-action-button,
+.leather-defect-controls .clear-leather-button {
+  margin-top: 0;
+}
+
+.leather-defect-modal {
+  position: fixed;
+  z-index: 3000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgb(15 23 42 / 82%);
+}
+
+.leather-defect-dialog {
+  display: flex;
+  width: min(1200px, 100%);
+  height: min(92vh, 900px);
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 18px 60px rgb(0 0 0 / 35%);
+}
+
+.leather-defect-toolbar,
+.leather-defect-tools,
+.leather-defect-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.leather-defect-toolbar {
+  justify-content: space-between;
+}
+
+.leather-defect-toolbar h2 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 16px;
+}
+
+.leather-defect-tools {
+  flex-wrap: wrap;
+}
+
+.leather-defect-tools .leather-action-button,
+.leather-defect-tools .clear-leather-button,
+.leather-defect-footer .leather-action-button,
+.leather-defect-footer .clear-leather-button {
+  width: auto;
+  min-width: 38px;
+  margin: 0;
+}
+
+.leather-defect-tools .selected {
+  outline: 2px solid #16a34a;
+  outline-offset: 2px;
+}
+
+.leather-defect-zoom {
+  min-width: 48px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.leather-defect-large-canvas {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border: 1px solid #475569;
+  border-radius: 5px;
+  background: #0f172a;
+  touch-action: none;
+}
+
+.leather-defect-large-canvas.drawing {
+  cursor: crosshair;
+}
+
+.leather-defect-large-canvas.panning {
+  cursor: grab;
+}
+
+.leather-defect-large-canvas.panning:active {
+  cursor: grabbing;
+}
+
+.leather-defect-hint {
+  margin: 0;
+  color: #475569;
+  font-size: 12px;
+}
+
+.leather-defect-footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .leather-camera-preview {
   margin-top: 10px;
 }
@@ -316,6 +481,24 @@
   border-radius: 5px;
   background: #0f172a;
   object-fit: contain;
+}
+
+@media (max-width: 600px) {
+  .leather-defect-modal {
+    padding: 0;
+  }
+
+  .leather-defect-dialog {
+    width: 100%;
+    height: 100dvh;
+    padding: 10px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .leather-defect-toolbar h2 {
+    font-size: 14px;
+  }
 }
 
 .leather-camera-alignment {

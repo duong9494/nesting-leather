@@ -126,7 +126,35 @@
 
     @if (previewUrl && scanOutput) {
       <div class="leather-preview">
-        <img [src]="previewUrl" alt="Perspective-corrected leather photo with detected outline" />
+        <div class="leather-defect-preview">
+          <img [src]="previewUrl" alt="Perspective-corrected leather photo with detected outline" />
+          <svg
+            class="leather-defect-overlay"
+            [attr.viewBox]="'0 0 ' + scanOutput.previewWidth + ' ' + scanOutput.previewHeight"
+            preserveAspectRatio="xMidYMid meet"
+            aria-label="Defect regions on the detected leather"
+          >
+            @for (region of defectRegions; track $index) {
+              <polygon [attr.points]="toSvgPoints(region)" />
+            }
+          </svg>
+        </div>
+        <button class="leather-action-button" type="button" (click)="startDefectRegion()">
+          {{ defectRegions.length > 0 ? 'Edit defect areas' : 'Mark defect area' }}
+        </button>
+        @if (defectRegions.length > 0 && !defectDrawingEnabled) {
+          <div class="leather-defect-controls">
+            <button class="clear-leather-button" type="button" (click)="undoDefectRegion()">
+              Undo last region
+            </button>
+            <button class="clear-leather-button" type="button" (click)="clearDefectRegions()">
+              Clear defect regions
+            </button>
+          </div>
+          <p class="leather-help">
+            {{ defectRegions.length }} defect region(s) will be excluded from nesting.
+          </p>
+        }
         <p class="leather-help">
           {{ scanOutput.widthMM | number:'1.0-1' }} ×
           {{ scanOutput.heightMM | number:'1.0-1' }} mm ·
@@ -134,10 +162,106 @@
         </p>
       </div>
       <button class="leather-action-button" type="button"
-        [disabled]="!configFormService.ready()"
+        [disabled]="!configFormService.ready() || defectEditorOpen"
         (click)="applyDetectedBoundary()">
         Apply scanned boundary
       </button>
+    }
+
+    @if (defectEditorOpen && scanOutput && previewUrl) {
+      <div class="leather-defect-modal" role="dialog" aria-modal="true"
+        aria-labelledby="defectEditorTitle">
+        <section class="leather-defect-dialog">
+          <header class="leather-defect-toolbar">
+            <h2 id="defectEditorTitle">Mark leather defect areas</h2>
+            <button class="clear-leather-button" type="button" (click)="closeDefectEditor()">
+              Close
+            </button>
+          </header>
+          <div class="leather-defect-tools">
+            <button class="leather-action-button" type="button"
+              [class.selected]="defectDrawingEnabled"
+              (click)="setDefectTool('draw')">
+              Draw defect
+            </button>
+            <button class="leather-action-button" type="button"
+              [class.selected]="!defectDrawingEnabled"
+              (click)="setDefectTool('pan')">
+              Pan image
+            </button>
+            <button class="clear-leather-button" type="button" (click)="zoomOut()">
+              −
+            </button>
+            <span class="leather-defect-zoom">{{ (defectZoom * 100) | number:'1.0-0' }}%</span>
+            <button class="clear-leather-button" type="button" (click)="zoomIn()">
+              +
+            </button>
+            <button class="clear-leather-button" type="button" (click)="resetDefectView()">
+              Reset view
+            </button>
+          </div>
+          <svg
+            class="leather-defect-large-canvas"
+            [class.drawing]="defectDrawingEnabled"
+            [class.panning]="!defectDrawingEnabled"
+            [attr.viewBox]="'0 0 ' + scanOutput.previewWidth + ' ' + scanOutput.previewHeight"
+            preserveAspectRatio="xMidYMid meet"
+            aria-label="Zoomable leather defect editor"
+            (wheel)="onDefectZoomWheel($event)"
+            (click)="addDefectPoint($event)"
+            (pointerdown)="startPanning($event)"
+            (pointermove)="panImage($event)"
+            (pointerup)="stopPanning($event)"
+            (pointercancel)="stopPanning($event)"
+          >
+            <g [attr.transform]="defectViewTransform">
+              <image [attr.href]="previewUrl" x="0" y="0"
+                [attr.width]="scanOutput.previewWidth"
+                [attr.height]="scanOutput.previewHeight" />
+              @for (region of defectRegions; track $index) {
+                <polygon [attr.points]="toSvgPoints(region)" />
+              }
+              @if (activeDefectPoints.length > 0) {
+                <polyline [attr.points]="toSvgPoints(activeDefectPoints)" />
+                @for (point of activeDefectPoints; track $index) {
+                  <circle [attr.cx]="point.x" [attr.cy]="point.y" [attr.r]="defectPointRadius" />
+                }
+              }
+            </g>
+          </svg>
+          <p class="leather-defect-hint">
+            {{ defectDrawingEnabled
+              ? 'Click or tap at least three points around a defect, then finish the region.'
+              : 'Drag to move the image. Use the wheel or zoom buttons to inspect details.' }}
+          </p>
+          <footer class="leather-defect-footer">
+            @if (defectDrawingEnabled) {
+              <button class="leather-action-button" type="button"
+                [disabled]="activeDefectPoints.length < 3"
+                (click)="finishDefectRegion()">
+                Finish region
+              </button>
+              <button class="clear-leather-button" type="button" (click)="undoDefectPoint()">
+                Undo point
+              </button>
+              <button class="clear-leather-button" type="button" (click)="cancelDefectRegion()">
+                Cancel current region
+              </button>
+            }
+            @if (defectRegions.length > 0) {
+              <button class="clear-leather-button" type="button" (click)="undoDefectRegion()">
+                Undo last region
+              </button>
+              <button class="clear-leather-button" type="button" (click)="clearDefectRegions()">
+                Clear all regions
+              </button>
+            }
+            <button class="leather-action-button" type="button" (click)="closeDefectEditor()">
+              Done
+            </button>
+          </footer>
+        </section>
+      </div>
     }
 
     @if (status) {

@@ -75,6 +75,21 @@ const angularCore = {
     return services.get(token);
   },
 };
+const defectMaskUrl = new URL('../src/modules/leather-defect-mask.ts', import.meta.url);
+const { outputText: defectMaskOutput } = ts.transpileModule(
+  readFileSync(defectMaskUrl, 'utf8'),
+  {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }
+);
+const defectMaskExports = {};
+vm.runInContext(defectMaskOutput, vm.createContext({
+  exports: defectMaskExports,
+  module: { exports: defectMaskExports },
+}), { filename: defectMaskUrl.href });
 const dependencies = {
   '@angular/core': angularCore,
   '@angular/common': { CommonModule: class {} },
@@ -100,6 +115,7 @@ const dependencies = {
   '../../../modules/sheet-mask': {
     resizeSheetMask: (_source, width, height) => new Uint8Array(width * height),
   },
+  '../../../modules/leather-defect-mask': defectMaskExports,
   '../../../modules/leather-scan-processor': {
     inspectCornerMarkerAlignment: () => ({ state: 'searching', message: '', corners: null }),
   },
@@ -111,6 +127,8 @@ const dependencies = {
         mask: new Uint8Array([1, 0, 1, 1]),
         maskWidth: 2,
         maskHeight: 2,
+        maskOffsetX: 0,
+        maskOffsetY: 0,
         widthMM: 100,
         heightMM: 100,
         pixelsPerMM: 2,
@@ -272,6 +290,8 @@ test('leather panel applies the scanned mask and adopts its calibrated dimension
     mask: new Uint8Array([1, 0, 1, 1]),
     maskWidth: 2,
     maskHeight: 2,
+    maskOffsetX: 0,
+    maskOffsetY: 0,
     widthMM: 1,
     heightMM: 1,
     pixelsPerMM: 2,
@@ -295,6 +315,132 @@ test('leather panel applies the scanned mask and adopts its calibrated dimension
   assert.equal(config.GA.MUTATION_RATE, 0.1);
   assert.match(component.status, /Leather boundary applied/);
   assert.deepEqual(canvasCommands.map(({ type }) => type), ['refresh-sheet']);
+});
+
+test('leather panel excludes marked defect regions from the applied nesting mask', () => {
+  const component = new context.exports.LeatherSheetComponent();
+  component.scanOutput = {
+    mask: new Uint8Array(16).fill(1),
+    maskWidth: 4,
+    maskHeight: 4,
+    maskOffsetX: 0,
+    maskOffsetY: 0,
+    widthMM: 100,
+    heightMM: 100,
+    pixelsPerMM: 2,
+    areaMM2: 10000,
+    preview: new Blob(),
+    previewWidth: 4,
+    previewHeight: 4,
+    referenceMode: 'corner-markers',
+  };
+  component.defectRegions = [[
+    { x: 1, y: 1 },
+    { x: 3, y: 1 },
+    { x: 3, y: 3 },
+    { x: 1, y: 3 },
+  ]];
+
+  component.applyDetectedBoundary();
+
+  assert.deepEqual(Array.from(config.sheetMaskSource.data), [
+    1, 1, 1, 1,
+    1, 0, 0, 1,
+    1, 0, 0, 1,
+    1, 1, 1, 1,
+  ]);
+  assert.match(component.status, /4 defect pixels excluded/);
+});
+
+test('defect editor opens large, supports polygon points, zoom, and panning', () => {
+  const component = new context.exports.LeatherSheetComponent();
+  component.scanOutput = { previewWidth: 1000, previewHeight: 500 };
+  component.startDefectRegion();
+
+  const addPoint = (x, y) => component.addDefectPoint({
+    currentTarget: {
+      getScreenCTM: () => ({ inverse: () => ({}) }),
+      createSVGPoint: () => ({
+        matrixTransform: () => ({ x, y }),
+      }),
+    },
+    clientX: x,
+    clientY: y,
+  });
+  addPoint(100, 100);
+  addPoint(200, 100);
+  addPoint(200, 200);
+  component.finishDefectRegion();
+
+  assert.equal(component.defectEditorOpen, true);
+  assert.equal(component.defectRegions.length, 1);
+  assert.equal(component.activeDefectPoints.length, 0);
+
+  component.setDefectTool('pan');
+  const svg = {
+    getScreenCTM: () => ({ inverse: () => ({}) }),
+    createSVGPoint: () => ({
+      x: 0,
+      y: 0,
+      matrixTransform() {
+        return { x: this.x, y: this.y };
+      },
+    }),
+    setPointerCapture() {},
+    hasPointerCapture: () => true,
+    releasePointerCapture() {},
+  };
+  component.startPanning({
+    currentTarget: svg,
+    pointerId: 7,
+    clientX: 100,
+    clientY: 100,
+    preventDefault() {},
+  });
+  component.panImage({
+    currentTarget: svg,
+    pointerId: 7,
+    clientX: 120,
+    clientY: 110,
+  });
+  component.stopPanning({ currentTarget: svg, pointerId: 7 });
+
+  assert.equal(component.defectPanX, 20);
+  assert.equal(component.defectPanY, 10);
+  component.zoomIn();
+
+  assert.equal(component.defectZoom, 1.25);
+  assert.match(component.defectViewTransform, /translate\(-100 -50\) scale\(1.25\)/);
+});
+
+test('leather panel rejects defect markings that remove the entire detected hide', () => {
+  const component = new context.exports.LeatherSheetComponent();
+  component.scanOutput = {
+    mask: new Uint8Array(4).fill(1),
+    maskWidth: 2,
+    maskHeight: 2,
+    maskOffsetX: 0,
+    maskOffsetY: 0,
+    widthMM: 100,
+    heightMM: 100,
+    pixelsPerMM: 2,
+    areaMM2: 10000,
+    preview: new Blob(),
+    previewWidth: 2,
+    previewHeight: 2,
+    referenceMode: 'corner-markers',
+  };
+  component.defectRegions = [[
+    { x: 0, y: 0 },
+    { x: 2, y: 0 },
+    { x: 2, y: 2 },
+    { x: 0, y: 2 },
+  ]];
+
+  component.applyDetectedBoundary();
+
+  assert.equal(configUpdates.length, 0);
+  assert.match(component.status, /Every detected leather pixel is marked as defective/);
 });
 
 test('leather panel reports when no mobile boundary is present', () => {

@@ -37,6 +37,8 @@ export interface LeatherScanOutput {
   mask: Uint8Array;
   maskWidth: number;
   maskHeight: number;
+  maskOffsetX: number;
+  maskOffsetY: number;
   widthMM: number;
   heightMM: number;
   pixelsPerMM?: number;
@@ -1031,6 +1033,8 @@ export function processLeatherImage(
       mask,
       maskWidth: bounds.width,
       maskHeight: bounds.height,
+      maskOffsetX: bounds.x,
+      maskOffsetY: bounds.y,
       widthMM: measurementWidth * scaleXMMPerPixel,
       heightMM: measurementHeight * scaleYMMPerPixel,
       pixelsPerMM,
