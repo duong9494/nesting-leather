@@ -58,6 +58,7 @@ async function createWorkflowHarness({ activeCount = 40 } = {}) {
     setNestingWorkerRunning() {},
   };
   const statuses = [];
+  const starts = [];
   const controller = new module.exports.NestingWorkflowController({
     state,
     nestingControlsState,
@@ -65,10 +66,11 @@ async function createWorkflowHarness({ activeCount = 40 } = {}) {
     workerManager: { setupNestingWorkerListener() {} },
     getActiveEntities: () => Array.from({ length: activeCount }, () => ({})),
     clearNestingResult: () => runState.setLastAlgorithm(null),
+    setNestingStarting: () => starts.push(true),
     updateStatus: (message) => statuses.push(message),
     createNestingWorker: () => ({ postMessage() {}, terminate() {} }),
   });
-  return { controller, nestingControlsState, routeCalls, runState, state, statuses };
+  return { controller, nestingControlsState, routeCalls, runState, state, statuses, starts };
 }
 
 test('optimization preserves configured GA values and uses leather free-rotation nesting', async () => {
@@ -77,7 +79,7 @@ test('optimization preserves configured GA values and uses leather free-rotation
   await harness.controller.start();
   assert.equal(harness.state.activeRunConfig.GA.GENERATIONS, 16);
   assert.equal(harness.state.activeRunConfig.GA.POPULATION_SIZE, 64);
-  assert.match(harness.statuses[0], /nesting is starting/);
+  assert.deepEqual(harness.starts, [true]);
   assert.equal(harness.routeCalls[0].length, 4);
   assert.equal(harness.runState.lastAlgorithm(), 'runLeatherFreeRotationNesting');
 });

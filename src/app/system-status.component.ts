@@ -1,13 +1,56 @@
 import { Component, inject } from '@angular/core';
 import { ApplicationStatusService } from '../store/application-status.service';
+import { NestingCompletionComponent } from './nesting-completion.component';
+import { NestingProgressComponent } from './nesting-progress.component';
 
 @Component({
   selector: 'cad-system-status',
   standalone: true,
+  imports: [NestingCompletionComponent, NestingProgressComponent],
   template: `
     <section class="ui-section-card" aria-label="System status">
       <div class="ui-section-card__body">
-        <pre id="statusMonitor" role="status" aria-live="polite">{{ status.nestingMessage() }}</pre>
+        @let currentStatus = status.currentStatus();
+        @switch (currentStatus.type) {
+          @case ('ready') {
+            <p id="statusMonitor" class="cad-nesting-status" role="status" aria-live="polite">
+              Ready. Load a DXF file to get started.
+            </p>
+          }
+          @case ('message') {
+            <pre id="statusMonitor" class="cad-nesting-status cad-nesting-status--message" role="status" aria-live="polite">{{ currentStatus.message }}</pre>
+          }
+          @case ('starting') {
+            <p id="statusMonitor" class="cad-nesting-status" role="status" aria-live="polite">
+              Leather free-rotation nesting is starting.
+            </p>
+          }
+          @case ('engine-started') {
+            <p id="statusMonitor" class="cad-nesting-status" role="status" aria-live="polite">
+              @if (currentStatus.summary.engine === 'leather') {
+                Leather GPU nesting: optimizing the mobile-provided hide boundary with
+                {{ currentStatus.summary.rotationAngleCount }} rotation angles and
+                {{ currentStatus.summary.edgeClearanceMM }} mm edge clearance...
+              } @else {
+                Rectangular sheet GPU nesting:
+                {{ currentStatus.summary.sheetWidthMM }} × {{ currentStatus.summary.sheetHeightMM }} mm,
+                testing {{ currentStatus.summary.rotationAngleCount }} rotation angles with
+                {{ currentStatus.summary.edgeClearanceMM }} mm edge clearance.
+              }
+            </p>
+          }
+          @case ('progress') {
+            <cad-nesting-progress [progress]="currentStatus.summary"></cad-nesting-progress>
+          }
+          @case ('complete') {
+            <cad-nesting-completion [completion]="currentStatus.summary"></cad-nesting-completion>
+          }
+          @case ('stopped') {
+            <p id="statusMonitor" class="cad-nesting-status" role="status" aria-live="polite">
+              🛑 Nesting stopped.
+            </p>
+          }
+        }
       </div>
     </section>
   `,
@@ -41,18 +84,6 @@ import { ApplicationStatusService } from '../store/application-status.service';
       box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
     }
 
-    pre {
-      min-height: 0;
-      max-height: min(18vh, 140px);
-      margin: 0;
-      overflow: auto;
-      color: #475569;
-      font-family: Consolas, monospace;
-      font-size: 10px;
-      line-height: 1.55;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
   `],
 })
 export class SystemStatusComponent {

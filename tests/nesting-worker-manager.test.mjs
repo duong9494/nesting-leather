@@ -51,6 +51,10 @@ async function createHarness() {
     setNestingComplete: (complete) => events.push(['complete', complete]),
     setNestingResultAvailable: (available) => events.push(['available', available]),
     setNestingWorkerRunning: (running) => events.push(['running', running]),
+    setNestingEngineStarted: (summary) => events.push(['engine-started', summary]),
+    setNestingProgress: (summary) => events.push(['progress-summary', summary]),
+    setNestingStopped: () => events.push(['stopped']),
+    setNestingCompletion: (summary) => events.push(['completion-summary', summary]),
     updateStatus: (status) => events.push(['status', status]),
     renderScene: () => events.push(['render']),
     refreshScene: () => events.push(['refresh']),
@@ -71,7 +75,7 @@ async function createHarness() {
   return { events, manager, state, worker };
 }
 
-test('completed nesting stores placements and reports progress without machine output', async () => {
+test('completed nesting stores placements and emits a structured completion summary', async () => {
   const harness = await createHarness();
   const parts = [
     { uid: 'p1', x: 10, y: 20, rotation: 90 },
@@ -83,6 +87,7 @@ test('completed nesting stores placements and reports progress without machine o
       type: 'complete',
       algorithm: 'runLeatherFreeRotationNesting',
       singleSheetOnly: true,
+      configProps: null,
       result: { parts, sheetCount: 1, unplacedParts: 1, nestingTimeMs: 2500 },
     },
   });
@@ -92,17 +97,21 @@ test('completed nesting stores placements and reports progress without machine o
   assert.equal(harness.state.placedParts.length, 2);
   assert.notEqual(harness.state.placedParts[0], parts[0]);
   assert.equal(harness.state.activeRunConfig, null);
-  const status = harness.events.find(([type]) => type === 'status')?.[1];
-  assert.match(status, /NESTING COMPLETE/);
-  assert.doesNotMatch(status, /Quick Preview/);
-  assert.match(status, /Placed: 2\/2 parts/);
-  assert.match(status, /Sheets used: 1 · 1 unplaced/);
-  assert.match(status, /Runtime: 2\.50 s/);
+  const summary = harness.events.find(([type]) => type === 'completion-summary')?.[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)), {
+    placedParts: 2,
+    totalParts: 2,
+    sheetsUsed: 1,
+    unplacedParts: 1,
+    runtimeSeconds: 2.5,
+    singleSheetOnly: true,
+  });
+  assert.equal(harness.events.some(([type]) => type === 'status'), false);
   assert.equal(harness.events.some(([type]) => type === 'algorithm'), true);
   assert.equal(harness.events.some(([type, value]) => type === 'running' && value === false), true);
 });
 
-test('generation progress summarizes evenly spaced rotation angles', async () => {
+test('generation progress emits structured values and evenly spaced rotation angles', async () => {
   const harness = await createHarness();
   const rotationAngles = Array.from({ length: 72 }, (_, index) => index * 5);
 
@@ -116,9 +125,84 @@ test('generation progress summarizes evenly spaced rotation angles', async () =>
     },
   });
 
-  const status = harness.events.find(([type]) => type === 'status')?.[1];
-  assert.match(status, /Current angles: 0°–355° \(5° step\)/);
-  assert.doesNotMatch(status, /0° \/ 5° \/ 10°/);
+  const summary = harness.events.find(([type]) => type === 'progress-summary')?.[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)), {
+    generation: 3,
+    bestGeneration: 2,
+    rotationAngles,
+    placedParts: 1,
+    totalParts: 2,
+  });
+  assert.equal(harness.events.some(([type]) => type === 'status'), false);
+});
+
+test('engine-started messages emit structured GPU configuration', async () => {
+  const harness = await createHarness();
+
+  harness.worker.onmessage({
+    data: {
+      type: 'nesting_started',
+      engine: 'leather',
+      rotationAngleCount: 72,
+      edgeClearanceMM: 3,
+      sheetWidthMM: 375,
+      sheetHeightMM: 495,
+    },
+  });
+
+  const summary = harness.events.find(([type]) => type === 'engine-started')?.[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)), {
+    engine: 'leather',
+    rotationAngleCount: 72,
+    edgeClearanceMM: 3,
+    sheetWidthMM: 375,
+    sheetHeightMM: 495,
+  });
+  assert.equal(harness.events.some(([type]) => type === 'status'), false);
+});
+
+test('invalid engine-started data is reported instead of defaulting to leather', async () => {
+  const harness = await createHarness();
+
+  harness.worker.onmessage({
+    data: {
+      type: 'nesting_started',
+      engine: 'unknown',
+      rotationAngleCount: 72,
+      edgeClearanceMM: 3,
+      sheetWidthMM: 375,
+      sheetHeightMM: 495,
+    },
+  });
+
+  assert.equal(harness.events.some(([type]) => type === 'engine-started'), false);
+  assert.equal(
+    harness.events.some(([type, message]) =>
+      type === 'status' && message === '❌ Nesting worker sent an invalid message.'
+    ),
+    true
+  );
+});
+
+test('unknown and malformed worker messages fail instead of entering completion handling', async () => {
+  for (const data of [
+    { type: 'future-message' },
+    { type: 'complete' },
+  ]) {
+    const harness = await createHarness();
+
+    harness.worker.onmessage({ data });
+
+    assert.equal(harness.worker.terminated, true);
+    assert.equal(harness.state.worker, null);
+    assert.equal(harness.events.some(([type]) => type === 'complete'), false);
+    assert.equal(
+      harness.events.some(([type, message]) =>
+        type === 'status' && message === '❌ Nesting worker sent an invalid message.'
+      ),
+      true
+    );
+  }
 });
 
 test('cancellation clears run state and restarts only when requested', async () => {
@@ -132,6 +216,14 @@ test('cancellation clears run state and restarts only when requested', async () 
   assert.equal(harness.state.activeRunConfig, null);
   assert.equal(harness.events.some(([type]) => type === 'clear-result'), true);
   assert.equal(harness.events.some(([type]) => type === 'restart-workflow'), true);
+});
+
+test('cancellation reports the stopped state when no restart is requested', async () => {
+  const harness = await createHarness();
+
+  harness.worker.onmessage({ data: { type: 'cancelled' } });
+
+  assert.equal(harness.events.some(([type]) => type === 'stopped'), true);
 });
 
 test('worker errors report failure and obsolete workers cannot change current state', async () => {

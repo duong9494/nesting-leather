@@ -73,6 +73,10 @@ export async function startApplication(
       nestingControlsState.setNestingResultAvailable(available),
     setNestingWorkerRunning: (running) =>
       nestingControlsState.setNestingWorkerRunning(running),
+    setNestingEngineStarted: (summary) => statusState.setNestingEngineStarted(summary),
+    setNestingProgress: (summary) => statusState.setNestingProgress(summary),
+    setNestingStopped: () => statusState.setNestingStopped(),
+    setNestingCompletion: (summary) => statusState.setNestingCompletion(summary),
     renderScene,
     updateStatus,
     refreshScene,
@@ -93,6 +97,7 @@ export async function startApplication(
     workerManager,
     getActiveEntities: () => getActiveEntities(state),
     clearNestingResult,
+    setNestingStarting: () => statusState.setNestingStarting(),
     updateStatus,
     createNestingWorker: workers.createNestingWorker,
   });

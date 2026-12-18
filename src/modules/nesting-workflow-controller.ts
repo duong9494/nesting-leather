@@ -19,6 +19,7 @@ interface NestingWorkflowControllerDependencies {
   };
   getActiveEntities(): NestingDataEntity[];
   clearNestingResult(): void;
+  setNestingStarting(): void;
   updateStatus(message: string): void;
   createNestingWorker: ApplicationWorkerFactories['createNestingWorker'];
 }
@@ -30,6 +31,7 @@ export class NestingWorkflowController {
   private readonly workerManager: NestingWorkflowControllerDependencies['workerManager'];
   private readonly getActiveEntities: NestingWorkflowControllerDependencies['getActiveEntities'];
   private readonly clearNestingResult: NestingWorkflowControllerDependencies['clearNestingResult'];
+  private readonly setNestingStarting: NestingWorkflowControllerDependencies['setNestingStarting'];
   private readonly updateStatus: NestingWorkflowControllerDependencies['updateStatus'];
   private readonly createNestingWorker: NestingWorkflowControllerDependencies['createNestingWorker'];
 
@@ -40,6 +42,7 @@ export class NestingWorkflowController {
     workerManager,
     getActiveEntities,
     clearNestingResult,
+    setNestingStarting,
     updateStatus,
     createNestingWorker,
   }: NestingWorkflowControllerDependencies) {
@@ -49,6 +52,7 @@ export class NestingWorkflowController {
     this.workerManager = workerManager;
     this.getActiveEntities = getActiveEntities;
     this.clearNestingResult = clearNestingResult;
+    this.setNestingStarting = setNestingStarting;
     this.updateStatus = updateStatus;
     this.createNestingWorker = createNestingWorker;
   }
@@ -72,7 +76,7 @@ export class NestingWorkflowController {
       ...state.config,
       GA: { ...state.config.GA },
     };
-    this.updateStatus('Leather free-rotation nesting is starting.');
+    this.setNestingStarting();
 
     let nestingWorker: Worker;
     try {

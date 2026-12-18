@@ -175,6 +175,41 @@ button:disabled {
   height: 100%;
 }
 
+.cad-nesting-status {
+  max-height: min(18vh, 140px);
+  margin: 0;
+  overflow: auto;
+  color: #475569;
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.cad-nesting-status p {
+  margin: 0;
+}
+
+.cad-nesting-status__heading {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.cad-nesting-status p.cad-nesting-status__hint {
+  margin-top: 4px;
+}
+
+.cad-nesting-status--message {
+  min-height: 0;
+  white-space: pre-wrap;
+}
+
+cad-nesting-progress,
+cad-nesting-completion {
+  display: block;
+  min-height: 0;
+}
+
 @media (max-width: 980px) {
   body {
     min-width: 0;

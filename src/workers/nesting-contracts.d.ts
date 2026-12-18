@@ -1,4 +1,7 @@
-import type { RotationMode } from '../store/config-defaults';
+import type {
+  NestingConfig as AppNestingConfig,
+  RotationMode,
+} from '../store/config-defaults';
 
 export type RotationAngle = number;
 
@@ -125,6 +128,46 @@ export interface NestingWorkerResult extends NestingEngineResult {
   unplacedParts: number;
   nestingTimeMs: number;
 }
+
+export interface NestingEngineStartedMessage {
+  type: 'nesting_started';
+  engine: 'leather' | 'rectangular';
+  rotationAngleCount: number;
+  edgeClearanceMM: number;
+  sheetWidthMM: number;
+  sheetHeightMM: number;
+}
+
+export interface NestingStatusUpdateMessage {
+  type: 'status_update';
+  message: string;
+}
+
+export interface NestingWorkerErrorMessage {
+  type: 'error';
+  message: string;
+  stack?: string;
+}
+
+export interface NestingWorkerCancelledMessage {
+  type: 'cancelled';
+}
+
+export interface NestingWorkerCompleteMessage {
+  type: 'complete';
+  algorithm: string;
+  singleSheetOnly: boolean;
+  configProps: AppNestingConfig | null;
+  result: NestingWorkerResult;
+}
+
+export type NestingWorkerMessage =
+  | NestingEngineStartedMessage
+  | NestingStatusUpdateMessage
+  | NestingGenerationPreview
+  | NestingWorkerErrorMessage
+  | NestingWorkerCancelledMessage
+  | NestingWorkerCompleteMessage;
 
 export type NestingAlgorithm = 'runLeatherFreeRotationNesting' | 'runGridCollisionNesting';
 

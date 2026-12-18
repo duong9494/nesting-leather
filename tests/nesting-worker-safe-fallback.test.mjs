@@ -148,9 +148,18 @@ test('worker runs only the leather free-rotation engine with the mobile-provided
     [{ uid: 'part', name: 'Part' }]
   );
   const completion = getCompletion(messages);
+  const engineStarted = messages.find((message) => message.type === 'nesting_started');
 
   assert.equal(harness.engineCalls.length, 1);
   assert.equal(harness.engineCalls[0].configProps.sheetMask.length, 400);
+  assert.deepEqual(JSON.parse(JSON.stringify(engineStarted)), {
+    type: 'nesting_started',
+    engine: 'leather',
+    rotationAngleCount: 4,
+    edgeClearanceMM: 7,
+    sheetWidthMM: 20,
+    sheetHeightMM: 20,
+  });
   assert.equal(completion.algorithm, 'runLeatherFreeRotationNesting');
   assert.equal(completion.result.parts.length, 1);
 });
@@ -163,14 +172,36 @@ test('worker uses standard grid-collision nesting for a rectangular sheet', asyn
     [{ uid: 'part', name: 'Part' }]
   );
   const completion = getCompletion(messages);
+  const engineStarted = messages.find((message) => message.type === 'nesting_started');
 
   assert.equal(harness.engineCalls.length, 0);
   assert.equal(harness.gridEngineCalls.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(engineStarted)), {
+    type: 'nesting_started',
+    engine: 'rectangular',
+    rotationAngleCount: 4,
+    edgeClearanceMM: 7,
+    sheetWidthMM: 20,
+    sheetHeightMM: 20,
+  });
   assert.equal(harness.gridEngineCalls[0].configProps.sheetMask, undefined);
   assert.deepEqual(harness.gridEngineCalls[0].rotationAngles, [0, 90, 180, 270]);
   assert.equal(harness.gridEngineCalls[0].sheetEdgeClearanceMM, 7);
   assert.equal(completion.algorithm, 'runGridCollisionNesting');
   assert.equal(completion.result.parts.length, 1);
+});
+
+test('worker reports engine startup only once when nesting uses multiple sheets', async () => {
+  const harness = await createWorkerHarness({ partsPerSheet: 1 });
+  const messages = await harness.run(
+    'runLeatherFreeRotationNesting',
+    [{ uid: 'first' }, { uid: 'second' }]
+  );
+  const startupMessages = messages.filter((message) => message.type === 'nesting_started');
+  const completion = getCompletion(messages);
+
+  assert.equal(startupMessages.length, 1);
+  assert.equal(completion.result.sheetCount, 2);
 });
 
 test('worker passes the selected rotation angles to both nesting engines', async () => {

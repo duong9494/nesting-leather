@@ -1,4 +1,30 @@
 <section class="section-card">
+  <cad-section-title>Sheet Size</cad-section-title>
+  <div class="section-body field-grid">
+    <cad-numeric-field
+      id="sheetWidthInput"
+      label="Width (m)"
+      [value]="sheetWidthM"
+      [min]="0.1"
+      [max]="maxSheetWidthM"
+      [step]="0.01"
+      [disabled]="!configFormService.ready() || hasLeatherBoundary"
+      (valueChange)="onConfigChange('sheetWidth', $event)"
+    />
+    <cad-numeric-field
+      id="sheetHeightInput"
+      label="Height (m)"
+      [value]="sheetHeightM"
+      [min]="0.1"
+      [max]="maxSheetHeightM"
+      [step]="0.01"
+      [disabled]="!configFormService.ready() || hasLeatherBoundary"
+      (valueChange)="onConfigChange('sheetHeight', $event)"
+    />
+  </div>
+</section>
+
+<section class="section-card">
   <cad-section-title>Algorithm</cad-section-title>
   <div class="section-body field-grid">
     <cad-numeric-field

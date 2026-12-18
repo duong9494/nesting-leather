@@ -5,6 +5,17 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 const appUrl = new URL('../src/app/', import.meta.url);
+const sidebarConfig = {
+  sheetWidthMM: 2400,
+  sheetHeightMM: 1200,
+  GA: {
+    GENERATIONS: 75,
+    POPULATION_SIZE: 120,
+    MUTATION_RATE: 0.15,
+    ROTATION_MODE: 'five-degree',
+  },
+  paddingMM: 4,
+};
 const tokenNames = [
   'ConfigStateService',
   'NestingControlsStateService',
@@ -17,17 +28,7 @@ const tokenNames = [
 const tokens = Object.fromEntries(tokenNames.map((name) => [name, class {}]));
 const services = {
   ConfigStateService: {
-    config: () => ({
-      sheetWidthMM: 2400,
-      sheetHeightMM: 1200,
-      GA: {
-        GENERATIONS: 75,
-        POPULATION_SIZE: 120,
-        MUTATION_RATE: 0.15,
-        ROTATION_MODE: 'five-degree',
-      },
-      paddingMM: 4,
-    }),
+    config: () => sidebarConfig,
   },
   NestingControlsStateService: {
     nestingComplete: () => nestingComplete,
@@ -150,6 +151,10 @@ const configStateDependency = {
 const configFormDependencies = {
   ...configStateDependency,
   '../../../store/config-form.service': { ConfigFormService: tokens.ConfigFormService },
+  '../../../store/config-defaults': {
+    MAX_SHEET_HEIGHT_MM: 3000,
+    MAX_SHEET_WIDTH_MM: 1500,
+  },
   '../../store/config-state.service': { ConfigStateService: tokens.ConfigStateService },
   '../../store/config-form.service': { ConfigFormService: tokens.ConfigFormService },
   '../../shared/components/numeric-field/numeric-field.component': {
@@ -251,7 +256,47 @@ test('sidebar numeric fields share the reusable numeric input component', () => 
   }
   assert.match(templates[0], /label="Generations"/);
   assert.match(templates[0], /label="Part Spacing \(mm\)"/);
+  assert.match(templates[0], /id="sheetWidthInput"/);
+  assert.match(templates[0], /id="sheetHeightInput"/);
+  assert.match(templates[0], /hasLeatherBoundary/);
+  assert.doesNotMatch(templates[0], /Sheet size is fixed to the detected leather boundary/);
   assert.doesNotMatch(templates[0], /Population Size|Mutation Rate|populationInput|mutationInput/);
+});
+
+test('sheet-size fields disable only while a leather boundary is present', () => {
+  const algorithm = new NestingAlgorithmSettingsComponent();
+  assert.equal(algorithm.hasLeatherBoundary, false);
+
+  sidebarConfig.sheetMask = new Uint8Array([1]);
+  assert.equal(algorithm.hasLeatherBoundary, true);
+  sidebarConfig.sheetMask = undefined;
+
+  sidebarConfig.sheetMaskSource = {
+    data: new Uint8Array([1]),
+    width: 1,
+    height: 1,
+  };
+  assert.equal(algorithm.hasLeatherBoundary, true);
+  delete sidebarConfig.sheetMaskSource;
+});
+
+test('sheet sizes display and emit values rounded to two decimal places', () => {
+  const algorithm = new NestingAlgorithmSettingsComponent();
+  const changes = [];
+  algorithm.configChanged.listeners.push((change) => changes.push(change));
+  sidebarConfig.sheetWidthMM = 1234;
+  sidebarConfig.sheetHeightMM = 2345;
+
+  assert.equal(algorithm.sheetWidthM, 1.23);
+  assert.equal(algorithm.sheetHeightM, 2.35);
+
+  algorithm.onConfigChange('sheetWidth', 1.236);
+
+  assertJsonEqual(changes, [
+    { field: 'sheetWidth', value: 1.24 },
+  ]);
+  sidebarConfig.sheetWidthMM = 2400;
+  sidebarConfig.sheetHeightMM = 1200;
 });
 
 test('numeric field emits a number when its input changes', () => {
@@ -281,6 +326,22 @@ test('sidebar applies config change while preserving the other current fields', 
     generations: 75,
     population: 120,
     mutation: 0.25,
+    padding: 4,
+  });
+});
+
+test('sidebar forwards sheet-size changes to the config form', () => {
+  const component = new NestingSidebarComponent();
+
+  component.onConfigChange({ field: 'sheetWidth', value: 1.1 });
+
+  assert.equal(configUpdates.at(-1)[0], 'sheetWidth');
+  assertJsonEqual(configUpdates.at(-1)[1], {
+    width: 1.1,
+    height: 1.2,
+    generations: 75,
+    population: 120,
+    mutation: 0.15,
     padding: 4,
   });
 });

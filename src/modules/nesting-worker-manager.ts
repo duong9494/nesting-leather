@@ -1,44 +1,100 @@
 import { buildPlacedPartsSnapshot } from '../utils/placed-part-utils';
 import type { ApplicationRuntimeState } from '../store/application-runtime-state';
 import type { NestingConfig } from '../store/config-defaults';
+import type {
+  NestingCompletionSummary,
+  NestingEngineStartSummary,
+  NestingProgressSummary,
+} from '../store/application-status.types';
+import type { NestingWorkerMessage } from '../workers/nesting-contracts';
 
 interface NestingCanvasView {
   render(): void;
 }
 
-interface NestingWorkerResult {
-  parts?: Array<{ x?: number; y?: number; rotation?: number; [key: string]: unknown }>;
-  sheetCount?: number;
-  unplacedParts?: number;
-  nestingTimeMs?: number;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-interface NestingWorkerMessage {
-  type?: string;
-  message?: unknown;
-  stack?: unknown;
-  generation?: number;
-  bestGen?: number;
-  bestParts?: Array<{ x?: number; y?: number; rotation?: number; [key: string]: unknown }>;
-  parts?: Array<{ x?: number; y?: number; rotation?: number; [key: string]: unknown }>;
-  rotationAngles?: number[];
-  algorithm?: string;
-  singleSheetOnly?: boolean;
-  configProps?: NestingConfig | null;
-  result?: NestingWorkerResult;
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
-function formatRotationProgress(angles: number[] | undefined): string {
-  if (!angles?.length) return '';
-  if (angles.length === 1) return ` | Current angle: ${angles[0]}°`;
+function isNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isFiniteNumber);
+}
 
-  const step = angles[1] - angles[0];
-  const evenlySpaced = angles.every((angle, index) =>
-    index === 0 || Math.abs(angle - angles[index - 1] - step) < 1e-6
-  );
-  if (!evenlySpaced) return ` | Current angles: ${angles.length} rotations`;
+function isNestingWorkerMessage(value: unknown): value is NestingWorkerMessage {
+  if (!isRecord(value)) return false;
 
-  return ` | Current angles: ${angles[0]}°–${angles[angles.length - 1]}° (${step}° step)`;
+  switch (value['type']) {
+    case 'nesting_started': {
+      const engine = value['engine'];
+      const rotationAngleCount = value['rotationAngleCount'];
+      const edgeClearanceMM = value['edgeClearanceMM'];
+      const sheetWidthMM = value['sheetWidthMM'];
+      const sheetHeightMM = value['sheetHeightMM'];
+      return (
+        (engine === 'leather' || engine === 'rectangular') &&
+        isFiniteNumber(rotationAngleCount) &&
+        rotationAngleCount > 0 &&
+        isFiniteNumber(edgeClearanceMM) &&
+        edgeClearanceMM >= 0 &&
+        isFiniteNumber(sheetWidthMM) &&
+        sheetWidthMM > 0 &&
+        isFiniteNumber(sheetHeightMM) &&
+        sheetHeightMM > 0
+      );
+    }
+    case 'status_update':
+      return typeof value['message'] === 'string';
+    case 'generation': {
+      const generation = value['generation'];
+      const parts = value['parts'];
+      const bestParts = value['bestParts'];
+      const bestGen = value['bestGen'];
+      const rotationAngles = value['rotationAngles'];
+      return (
+        isFiniteNumber(generation) &&
+        Array.isArray(parts) &&
+        (bestParts === undefined || Array.isArray(bestParts)) &&
+        (bestGen === undefined || isFiniteNumber(bestGen)) &&
+        (rotationAngles === undefined || isNumberArray(rotationAngles))
+      );
+    }
+    case 'error': {
+      const message = value['message'];
+      const stack = value['stack'];
+      return (
+        typeof message === 'string' &&
+        (stack === undefined || typeof stack === 'string')
+      );
+    }
+    case 'cancelled':
+      return true;
+    case 'complete': {
+      const algorithm = value['algorithm'];
+      const singleSheetOnly = value['singleSheetOnly'];
+      const configProps = value['configProps'];
+      const result = value['result'];
+      if (!isRecord(result)) return false;
+      const parts = result['parts'];
+      const sheetCount = result['sheetCount'];
+      const unplacedParts = result['unplacedParts'];
+      const nestingTimeMs = result['nestingTimeMs'];
+      return (
+        typeof algorithm === 'string' &&
+        typeof singleSheetOnly === 'boolean' &&
+        (configProps === null || isRecord(configProps)) &&
+        Array.isArray(parts) &&
+        isFiniteNumber(sheetCount) &&
+        isFiniteNumber(unplacedParts) &&
+        isFiniteNumber(nestingTimeMs)
+      );
+    }
+    default:
+      return false;
+  }
 }
 
 interface NestingWorkerManagerCallbacks {
@@ -46,6 +102,10 @@ interface NestingWorkerManagerCallbacks {
   setNestingComplete(complete: boolean): void;
   setNestingResultAvailable(available: boolean): void;
   setNestingWorkerRunning(running: boolean): void;
+  setNestingEngineStarted(summary: NestingEngineStartSummary): void;
+  setNestingProgress(summary: NestingProgressSummary): void;
+  setNestingStopped(): void;
+  setNestingCompletion(summary: NestingCompletionSummary): void;
   renderScene(): void;
   updateStatus(message: string): void;
   refreshScene(): void;
@@ -62,54 +122,70 @@ export class NestingWorkerManager {
   ) {}
 
   setupNestingWorkerListener(worker: Worker, activeEntitiesCount: number): void {
-    worker.onmessage = ({ data }: MessageEvent<NestingWorkerMessage>) => {
+    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
       if (this.state.worker !== worker) return;
+      if (!isNestingWorkerMessage(data)) {
+        console.error('Nesting worker sent an invalid message:', data);
+        this.handleWorkerFailure(worker, '❌ Nesting worker sent an invalid message.');
+        return;
+      }
 
-      if (data?.type === 'status_update') {
+      if (data.type === 'nesting_started') {
+        this.callbacks.setNestingEngineStarted({
+          engine: data.engine,
+          rotationAngleCount: data.rotationAngleCount,
+          edgeClearanceMM: data.edgeClearanceMM,
+          sheetWidthMM: data.sheetWidthMM,
+          sheetHeightMM: data.sheetHeightMM,
+        });
+        return;
+      }
+
+      if (data.type === 'status_update') {
         if (typeof data.message === 'string' && data.message.trim()) {
           this.callbacks.updateStatus(data.message);
         }
         return;
       }
 
-      if (data?.type === 'generation') {
+      if (data.type === 'generation') {
         if (this.state.discardWorkerResult) return;
-        const bestParts = data.bestParts?.length ? data.bestParts : data.parts || [];
+        const bestParts = data.bestParts?.length ? data.bestParts : data.parts;
         this.state.placedParts = buildPlacedPartsSnapshot(bestParts);
         this.callbacks.setNestingResultAvailable(this.state.placedParts.length > 0);
         this.callbacks.renderScene();
-        const rotationProgress = formatRotationProgress(data.rotationAngles);
-        this.callbacks.updateStatus(
-          `Leather free-rotation nesting — Gen: ${data.generation} | Best at: ${data.bestGen || 1}${rotationProgress}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts`
-        );
+        this.callbacks.setNestingProgress({
+          generation: data.generation,
+          bestGeneration: data.bestGen || 1,
+          rotationAngles: data.rotationAngles ?? [],
+          placedParts: this.state.placedParts.length,
+          totalParts: activeEntitiesCount,
+        });
         return;
       }
 
-      if (data?.type === 'error') {
+      if (data.type === 'error') {
         console.error('Nesting worker reported an error:', data.message, data.stack);
-        const errorMessage = typeof data.message === 'string' && data.message.trim()
+        const errorMessage = data.message.trim()
           ? data.message
           : 'Unknown nesting worker error. See the browser console for details.';
         this.handleWorkerFailure(worker, `❌ Nesting failed: ${errorMessage}`);
         return;
       }
 
-      if (data?.type === 'cancelled') {
+      if (data.type === 'cancelled') {
         this.handleWorkerCancellation(worker);
         return;
       }
 
-      if (data?.type !== 'complete') return;
       if (this.state.discardWorkerResult) {
         this.handleWorkerCancellation(worker);
         return;
       }
       this.finishWorker(worker);
 
-      const result = data.result || {};
-      if (typeof data.algorithm === 'string') {
-        this.callbacks.setLastAlgorithm(data.algorithm);
-      }
+      const result = data.result;
+      this.callbacks.setLastAlgorithm(data.algorithm);
       if (data.configProps) {
         const previousRunConfig = this.state.activeRunConfig || this.state.config;
         this.state.activeRunConfig = {
@@ -119,26 +195,22 @@ export class NestingWorkerManager {
         this.callbacks.applyWorkerSheetConfig?.(data.configProps);
       }
       this.callbacks.setNestingComplete(true);
-      this.state.placedParts = buildPlacedPartsSnapshot(result.parts || []);
+      this.state.placedParts = buildPlacedPartsSnapshot(result.parts);
       this.callbacks.setNestingResultAvailable(this.state.placedParts.length > 0);
       const sheetCount = Math.max(1, Number(result.sheetCount) || 1);
       const unplacedParts = Math.max(0, Number(result.unplacedParts) || 0);
-      const singleSheetStatus = data.singleSheetOnly && unplacedParts > 0
-        ? '\n📏 Increase Sheet Dimensions to fit more parts on this sheet.'
-        : '';
 
       this.callbacks.refreshScene();
 
       const nestingTimeMs = Number(result.nestingTimeMs);
-      const completionLabel = this.state.placedParts.length === activeEntitiesCount
-        ? 'NESTING COMPLETE'
-        : 'NESTING PARTIAL';
-      const runtimeStatus = Number.isFinite(nestingTimeMs)
-        ? `\nRuntime: ${(nestingTimeMs / 1000).toFixed(2)} s.`
-        : '';
-      this.callbacks.updateStatus(this.state.placedParts.length > 0
-        ? `${completionLabel}\nPlaced: ${this.state.placedParts.length}/${activeEntitiesCount} parts\nSheets used: ${sheetCount}${unplacedParts > 0 ? ` · ${unplacedParts} unplaced` : ''}${runtimeStatus}${singleSheetStatus}`
-        : `Nesting finished with no parts placed.${runtimeStatus}`);
+      this.callbacks.setNestingCompletion({
+        placedParts: this.state.placedParts.length,
+        totalParts: activeEntitiesCount,
+        sheetsUsed: sheetCount,
+        unplacedParts,
+        runtimeSeconds: Number.isFinite(nestingTimeMs) ? nestingTimeMs / 1000 : null,
+        singleSheetOnly: data.singleSheetOnly,
+      });
       this.state.activeRunConfig = null;
     };
 
@@ -181,7 +253,7 @@ export class NestingWorkerManager {
       if (shouldRestart) {
         this.callbacks.startNestingWorkflow();
       } else {
-        this.callbacks.updateStatus('🛑 Nesting stopped.');
+        this.callbacks.setNestingStopped();
       }
       return;
     }
@@ -197,7 +269,7 @@ export class NestingWorkerManager {
     if (shouldRestart) {
       this.callbacks.startNestingWorkflow();
     } else {
-      this.callbacks.updateStatus('🛑 Nesting stopped.');
+      this.callbacks.setNestingStopped();
     }
   }
 

@@ -21,6 +21,8 @@ import type {
   NestingEngineResult,
   NestingGenerationPreview,
   NestingPart,
+  RotationAngle,
+  NestingWorkerMessage,
   NestingWorkerResult,
 } from './nesting-contracts';
 
@@ -48,7 +50,7 @@ type WorkerRejectionEvent = Event & { reason?: unknown };
 interface NestingWorkerScope {
   addEventListener(type: 'error', listener: (event: WorkerErrorEvent) => void): void;
   addEventListener(type: 'unhandledrejection', listener: (event: WorkerRejectionEvent) => void): void;
-  postMessage(message: unknown): void;
+  postMessage(message: NestingWorkerMessage): void;
   onmessage: ((event: MessageEvent<NestingWorkerRequest>) => void) | null;
 }
 
@@ -127,44 +129,23 @@ function positionPartsOnSheet(
 }
 
 function runNestingAlgorithm(context: {
-  algorithm: string;
+  engine: 'leather' | 'rectangular';
+  rotationAngles: RotationAngle[];
   baseParts: NestingPart[];
   configProps: AppNestingConfig;
   signal: AbortSignal;
   onPreview: (progress: NestingGenerationPreview) => void;
 }): Promise<NestingEngineResult> {
-  const isLeatherNesting = context.algorithm === LEATHER_NESTING_ALGORITHM;
-  const isRectangularNesting = context.algorithm === GRID_COLLISION_NESTING_ALGORITHM;
-  if (!isLeatherNesting && !isRectangularNesting) {
-    throw new RangeError(`Unsupported nesting algorithm: ${context.algorithm}`);
-  }
-
-  const rotationAngles = getRotationAnglesForMode(context.configProps.GA?.ROTATION_MODE);
-  workerScope.postMessage({
-    type: 'status_update',
-    message: isLeatherNesting
-      ? `Leather GPU nesting: optimizing the mobile-provided hide boundary with ${rotationAngles.length} rotation angles and ${LEATHER_EDGE_CLEARANCE_MM} mm edge clearance...`
-      : `Rectangular sheet GPU nesting: ${context.configProps.sheetWidthMM} × ${context.configProps.sheetHeightMM} mm, testing ${rotationAngles.length} rotation angles with ${SHEET_EDGE_CLEARANCE_MM} mm edge clearance.`,
-  });
   const onGenerationPreview = (preview: NestingGenerationPreview): void => {
-    const totalGenerations = Math.max(
-      1,
-      Number(context.configProps.GA?.GENERATIONS) || 16
-    );
-    workerScope.postMessage({
-      type: 'status_update',
-      message: `${isLeatherNesting ? 'Leather free rotation' : 'Rectangular sheet'}: generation ` +
-        `${preview.generation}/${totalGenerations}; ${preview.parts.length}/${context.baseParts.length} patterns placed.`,
-    });
     context.onPreview(preview);
   };
 
-  if (isLeatherNesting) {
+  if (context.engine === 'leather') {
     return runLeatherFreeRotationNesting({
       baseParts: context.baseParts,
       configProps: context.configProps,
       signal: context.signal,
-      rotationAngles,
+      rotationAngles: context.rotationAngles,
       onGenerationPreview,
     });
   }
@@ -172,7 +153,7 @@ function runNestingAlgorithm(context: {
     baseParts: context.baseParts,
     configProps: context.configProps,
     signal: context.signal,
-    rotationAngles,
+    rotationAngles: context.rotationAngles,
     partSpacingMM: context.configProps.paddingMM,
     sheetEdgeClearanceMM: SHEET_EDGE_CLEARANCE_MM,
     onGenerationPreview,
@@ -203,6 +184,27 @@ workerScope.onmessage = async ({ data }) => {
       algorithm,
       singleSheetOnly = false,
     } = data as Extract<NestingWorkerRequest, { type: 'start' }>;
+    const engine = algorithm === LEATHER_NESTING_ALGORITHM
+      ? 'leather'
+      : algorithm === GRID_COLLISION_NESTING_ALGORITHM
+        ? 'rectangular'
+        : null;
+    if (!engine) {
+      throw new RangeError(`Unsupported nesting algorithm: ${algorithm}`);
+    }
+
+    const rotationAngles = getRotationAnglesForMode(configProps.GA?.ROTATION_MODE);
+    workerScope.postMessage({
+      type: 'nesting_started',
+      engine,
+      rotationAngleCount: rotationAngles.length,
+      edgeClearanceMM: engine === 'leather'
+        ? LEATHER_EDGE_CLEARANCE_MM
+        : SHEET_EDGE_CLEARANCE_MM,
+      sheetWidthMM: configProps.sheetWidthMM,
+      sheetHeightMM: configProps.sheetHeightMM,
+    });
+
     const nestingStartedAt = performance.now();
     const gapMM = NESTING_SHEET_GAP_MM;
     const gapPX = Math.ceil(gapMM * configProps.CURRENT_SCALE);
@@ -215,7 +217,8 @@ workerScope.onmessage = async ({ data }) => {
       const currentSheetIndex = sheetIndex;
       const sheetParts = remainingParts;
       const sheetResult = await runNestingAlgorithm({
-        algorithm,
+        engine,
+        rotationAngles,
         baseParts: sheetParts,
         configProps,
         signal: controller.signal,
@@ -250,7 +253,6 @@ workerScope.onmessage = async ({ data }) => {
       ).values()];
 
       if (newParts.length === 0) {
-        const rotationAngles = getRotationAnglesForMode(configProps.GA?.ROTATION_MODE);
         const blockedParts = sheetParts
         .filter((part) => !getSafeLayoutVariants(
           part,

@@ -34,16 +34,79 @@ async function loadApplicationStatusService() {
   return new context.exports.ApplicationStatusService();
 }
 
-test('status signals start with the expected initial messages', async () => {
+function assertCurrentStatus(service, expected) {
+  assert.deepEqual(JSON.parse(JSON.stringify(service.currentStatus())), expected);
+}
+
+test('status starts in the ready state', async () => {
   const service = await loadApplicationStatusService();
 
-  assert.equal(service.nestingMessage(), 'Ready. Load a DXF file to get started.');
+  assertCurrentStatus(service, { type: 'ready' });
 });
 
-test('nesting message setter updates only the nesting status', async () => {
+test('generic status messages are represented as message states', async () => {
   const service = await loadApplicationStatusService();
 
   service.setNestingMessage('Layout complete.');
 
-  assert.equal(service.nestingMessage(), 'Layout complete.');
+  assertCurrentStatus(service, {
+    type: 'message',
+    message: 'Layout complete.',
+  });
+});
+
+test('status updates transition through start, progress, stop, completion, and messages', async () => {
+  const service = await loadApplicationStatusService();
+  const engineStarted = {
+    engine: 'leather',
+    rotationAngleCount: 72,
+    edgeClearanceMM: 3,
+    sheetWidthMM: 375,
+    sheetHeightMM: 495,
+  };
+  const progress = {
+    generation: 2,
+    bestGeneration: 2,
+    rotationAngles: [0, 5, 10],
+    placedParts: 26,
+    totalParts: 41,
+  };
+  const completion = {
+    placedParts: 2,
+    totalParts: 2,
+    sheetsUsed: 1,
+    unplacedParts: 0,
+    runtimeSeconds: 4.8,
+    singleSheetOnly: false,
+  };
+
+  service.setNestingStarting();
+  assertCurrentStatus(service, { type: 'starting' });
+
+  service.setNestingEngineStarted(engineStarted);
+  assertCurrentStatus(service, {
+    type: 'engine-started',
+    summary: engineStarted,
+  });
+
+  service.setNestingProgress(progress);
+  assertCurrentStatus(service, {
+    type: 'progress',
+    summary: progress,
+  });
+
+  service.setNestingStopped();
+  assertCurrentStatus(service, { type: 'stopped' });
+
+  service.setNestingCompletion(completion);
+  assertCurrentStatus(service, {
+    type: 'complete',
+    summary: completion,
+  });
+
+  service.setNestingMessage('Export complete.');
+  assertCurrentStatus(service, {
+    type: 'message',
+    message: 'Export complete.',
+  });
 });
