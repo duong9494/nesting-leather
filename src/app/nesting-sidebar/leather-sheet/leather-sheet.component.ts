@@ -316,10 +316,6 @@ export class LeatherSheetComponent implements OnDestroy {
       this.status = 'Close the defect editor before applying the scanned boundary.';
       return;
     }
-    if (!this.configFormService.ready()) {
-      this.status = 'Wait for the nesting controls to finish initializing.';
-      return;
-    }
     if (result.widthMM > MAX_SHEET_WIDTH_MM ||
         result.heightMM > MAX_SHEET_HEIGHT_MM ||
         result.widthMM < 1 ||
@@ -351,13 +347,20 @@ export class LeatherSheetComponent implements OnDestroy {
     const usableAreaMM2 = originalPixelCount > 0
       ? result.areaMM2 * usablePixelCount / originalPixelCount
       : 0;
+    const calibratedPixelScale = result.pixelsPerMM !== undefined &&
+      result.maskWidth === Math.ceil(result.widthMM * result.pixelsPerMM) &&
+      result.maskHeight === Math.ceil(result.heightMM * result.pixelsPerMM)
+      ? result.pixelsPerMM
+      : undefined;
     const sheetMaskSource = {
       data: maskData,
       width: result.maskWidth,
       height: result.maskHeight,
       widthMM: result.widthMM,
       heightMM: result.heightMM,
-      pixelsPerMM: result.pixelsPerMM,
+      ...(calibratedPixelScale !== undefined
+        ? { pixelsPerMM: calibratedPixelScale }
+        : {}),
     };
     nextConfig.GA = { ...current.GA };
     nextConfig.paddingMM = current.paddingMM;

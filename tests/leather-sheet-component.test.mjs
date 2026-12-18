@@ -109,6 +109,21 @@ vm.runInContext(defectMaskOutput, vm.createContext({
   exports: defectMaskExports,
   module: { exports: defectMaskExports },
 }), { filename: defectMaskUrl.href });
+const sheetMaskGeometryUrl = new URL('../src/modules/sheet-mask-geometry.ts', import.meta.url);
+const { outputText: sheetMaskGeometryOutput } = ts.transpileModule(
+  readFileSync(sheetMaskGeometryUrl, 'utf8'),
+  {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }
+);
+const sheetMaskGeometryExports = {};
+vm.runInContext(sheetMaskGeometryOutput, vm.createContext({
+  exports: sheetMaskGeometryExports,
+  module: { exports: sheetMaskGeometryExports },
+}), { filename: sheetMaskGeometryUrl.href });
 const dependencies = {
   '@angular/core': angularCore,
   '@angular/common': { CommonModule: class {} },
@@ -132,7 +147,7 @@ const dependencies = {
     MAX_SHEET_WIDTH_MM: 1500,
   },
   '../../../modules/sheet-mask': {
-    resizeSheetMask: (_source, width, height) => new Uint8Array(width * height),
+    resizeSheetMask: sheetMaskGeometryExports.resizeSheetMask,
   },
   '../../../modules/leather-defect-mask': defectMaskExports,
   '../../../modules/leather-scan-processor': {
@@ -440,8 +455,9 @@ test('leather panel does not change boundary state before controls are ready', (
   assert.equal(configUpdates.length, 0);
 });
 
-test('leather panel applies the scanned mask and adopts its calibrated dimensions', () => {
+test('leather panel applies the scanned mask before nesting controls are ready', () => {
   const component = new context.exports.LeatherSheetComponent();
+  controlsReady = false;
   component.scanOutput = {
     mask: new Uint8Array([1, 0, 1, 1]),
     maskWidth: 2,
@@ -505,6 +521,7 @@ test('leather panel excludes marked defect regions from the applied nesting mask
     1, 0, 0, 1,
     1, 1, 1, 1,
   ]);
+  assert.equal(config.sheetMaskSource.pixelsPerMM, undefined);
   assert.match(component.status, /4 defect pixels excluded/);
 });
 

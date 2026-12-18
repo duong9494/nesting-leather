@@ -151,6 +151,152 @@ function getRectangle(cv: CV, contour: Mat): Rectangle {
   };
 }
 
+function getLongAxisAlignmentRotation(cv: CV, contour: Mat): number {
+  const rectangle = cv.minAreaRect(contour);
+  const longAxisAngle = rectangle.angle +
+    (rectangle.size.width >= rectangle.size.height ? 0 : 90);
+  const normalizedAngle = ((longAxisAngle % 180) + 180) % 180;
+  return normalizedAngle - 90;
+}
+
+function rotateMaskAndPreview(
+  cv: CV,
+  mask: Mat,
+  preview: Mat,
+  contour: Mat,
+  angleDegrees: number
+): { mask: Mat; preview: Mat; bounds: Rectangle } {
+  if (Math.abs(angleDegrees) < 0.05) {
+    return {
+      mask,
+      preview,
+      bounds: getRectangle(cv, contour),
+    };
+  }
+
+  const center = new cv.Point((preview.cols - 1) / 2, (preview.rows - 1) / 2);
+  const transform = cv.getRotationMatrix2D(center, angleDegrees, 1);
+  const rotatedMask = new cv.Mat();
+  const rotatedPreview = new cv.Mat();
+  let completed = false;
+  try {
+    const matrix = transform.data64F;
+    const cosine = Math.abs(matrix[0]);
+    const sine = Math.abs(matrix[1]);
+    const outputWidth = Math.ceil(
+      preview.cols * cosine + preview.rows * sine
+    );
+    const outputHeight = Math.ceil(
+      preview.rows * cosine + preview.cols * sine
+    );
+    if (!Number.isSafeInteger(outputWidth) ||
+        !Number.isSafeInteger(outputHeight) ||
+        outputWidth <= 0 ||
+        outputHeight <= 0 ||
+        outputWidth * outputHeight > 32_000_000) {
+      throw new Error('The aligned leather preview exceeds the supported image size.');
+    }
+    matrix[2] += outputWidth / 2 - center.x;
+    matrix[5] += outputHeight / 2 - center.y;
+
+    const outputSize = new cv.Size(outputWidth, outputHeight);
+    cv.warpAffine(
+      mask,
+      rotatedMask,
+      transform,
+      outputSize,
+      cv.INTER_NEAREST,
+      cv.BORDER_CONSTANT,
+      new cv.Scalar(0)
+    );
+    cv.warpAffine(
+      preview,
+      rotatedPreview,
+      transform,
+      outputSize,
+      cv.INTER_LINEAR,
+      cv.BORDER_CONSTANT,
+      new cv.Scalar(255, 255, 255, 255)
+    );
+
+    const contourInput = rotatedMask.clone();
+    const contours = new cv.MatVector();
+    const hierarchy = new cv.Mat();
+    let bounds: Rectangle | null = null;
+    let largestArea = 0;
+    try {
+      cv.findContours(
+        contourInput,
+        contours,
+        hierarchy,
+        cv.RETR_EXTERNAL,
+        cv.CHAIN_APPROX_SIMPLE
+      );
+      for (let index = 0; index < contours.size(); index += 1) {
+        const contour = contours.get(index);
+        try {
+          const area = cv.contourArea(contour);
+          if (area > largestArea) {
+            largestArea = area;
+            bounds = getRectangle(cv, contour);
+          }
+        } finally {
+          contour.delete();
+        }
+      }
+    } finally {
+      contourInput.delete();
+      contours.delete();
+      hierarchy.delete();
+    }
+    if (!bounds) {
+      throw new Error('The leather outline was lost while aligning it to the grid.');
+    }
+
+    completed = true;
+    return { mask: rotatedMask, preview: rotatedPreview, bounds };
+  } finally {
+    transform.delete();
+    if (!completed) {
+      rotatedMask.delete();
+      rotatedPreview.delete();
+    }
+  }
+}
+
+function getContourMeanBrightness(
+  cv: CV,
+  gray: Mat,
+  contour: Mat
+): number {
+  const bounds = cv.boundingRect(contour);
+  const region = gray.roi(bounds);
+  try {
+    return cv.mean(region)[0];
+  } finally {
+    region.delete();
+  }
+}
+
+function getFrameMedian(image: Mat): number {
+  const patchRadius = 2;
+  const values: number[] = [];
+  for (const fraction of [0.25, 0.5, 0.75]) {
+    const horizontal = Math.round(fraction * (image.cols - 1));
+    const vertical = Math.round(fraction * (image.rows - 1));
+    for (let offset = -patchRadius; offset <= patchRadius; offset += 1) {
+      values.push(
+        image.data[Math.max(0, Math.min(image.rows - 1, patchRadius + offset)) * image.cols + horizontal],
+        image.data[Math.max(0, Math.min(image.rows - 1, image.rows - 1 - patchRadius + offset)) * image.cols + horizontal],
+        image.data[vertical * image.cols + Math.max(0, Math.min(image.cols - 1, patchRadius + offset))],
+        image.data[vertical * image.cols + Math.max(0, Math.min(image.cols - 1, image.cols - 1 - patchRadius + offset))]
+      );
+    }
+  }
+  values.sort((first, second) => first - second);
+  return values[Math.floor(values.length / 2)];
+}
+
 function findCornerMarkers(
   cv: CV,
   contours: MatVector,
@@ -506,17 +652,25 @@ function findSquareReference(
   cv: CV,
   contours: MatVector,
   sourceWidth: number,
-  sourceHeight: number
+  sourceHeight: number,
+  gray: Mat,
+  rankByBrightness = false
 ): Point[] | null {
   const imageArea = sourceWidth * sourceHeight;
+  const candidates: Array<{
+    corners: Point[];
+    area: number;
+    brightness: number;
+  }> = [];
   const epsilonFactors = [0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08];
 
   for (let index = 0; index < contours.size(); index += 1) {
     const contour = contours.get(index);
     try {
       const area = cv.contourArea(contour);
-      if (area < imageArea * 0.001 || area > imageArea * 0.6) continue;
+      if (area < imageArea * 0.001 || area > imageArea * 0.35) continue;
 
+      let candidateCorners: Point[] | null = null;
       for (const epsilonFactor of epsilonFactors) {
         const corners = orderCorners(getContourPoints(cv, contour, epsilonFactor));
         if (!corners) continue;
@@ -531,13 +685,32 @@ function findSquareReference(
 
         const aspectRatio = Math.max(firstSide, secondSide) /
           Math.min(firstSide, secondSide);
-        if (aspectRatio >= 1 && aspectRatio <= 1.38) return corners;
+        if (aspectRatio >= 1 && aspectRatio <= 1.38) {
+          candidateCorners = corners;
+          break;
+        }
+      }
+
+      if (candidateCorners) {
+        if (!rankByBrightness) return candidateCorners;
+        candidates.push({
+          corners: candidateCorners,
+          area,
+          brightness: getContourMeanBrightness(cv, gray, contour),
+        });
       }
     } finally {
       contour.delete();
     }
   }
-  return null;
+
+  candidates.sort((first, second) =>
+    second.brightness - first.brightness || second.area - first.area
+  );
+  const brightestCandidate = candidates[0];
+  return brightestCandidate && brightestCandidate.brightness > 160
+    ? brightestCandidate.corners
+    : null;
 }
 
 function detectReference(
@@ -558,20 +731,49 @@ function detectReference(
       try {
         clahe.apply(gray, enhanced);
         cv.GaussianBlur(enhanced, blurred, new cv.Size(5, 5), 0);
-        cv.Canny(blurred, canny, 30, 150);
-        cv.findContours(
-          canny,
-          cannyContours,
-          cannyHierarchy,
-          cv.RETR_LIST,
-          cv.CHAIN_APPROX_SIMPLE
-        );
-        corners = findSquareReference(
-          cv,
-          cannyContours,
-          source.cols,
-          source.rows
-        );
+        const bright = new cv.Mat();
+        const brightContours = new cv.MatVector();
+        const brightHierarchy = new cv.Mat();
+        try {
+          cv.threshold(gray, bright, 160, 255, cv.THRESH_BINARY);
+          cv.findContours(
+            bright,
+            brightContours,
+            brightHierarchy,
+            cv.RETR_LIST,
+            cv.CHAIN_APPROX_SIMPLE
+          );
+          corners = findSquareReference(
+            cv,
+            brightContours,
+            source.cols,
+            source.rows,
+            gray,
+            true
+          );
+        } finally {
+          bright.delete();
+          brightContours.delete();
+          brightHierarchy.delete();
+        }
+
+        if (!corners) {
+          cv.Canny(blurred, canny, 30, 150);
+          cv.findContours(
+            canny,
+            cannyContours,
+            cannyHierarchy,
+            cv.RETR_LIST,
+            cv.CHAIN_APPROX_SIMPLE
+          );
+          corners = findSquareReference(
+            cv,
+            cannyContours,
+            source.cols,
+            source.rows,
+            gray
+          );
+        }
       } finally {
         canny.delete();
         cannyContours.delete();
@@ -601,7 +803,8 @@ function detectReference(
             cv,
             contours,
             source.cols,
-            source.rows
+            source.rows,
+            gray
           );
         } finally {
           binary.delete();
@@ -715,7 +918,7 @@ function warpToReference(
   cv: CV,
   source: Mat,
   reference: ReferenceDetection
-): { image: Mat; pixelsPerMM: number } {
+): { image: Mat; pixelsPerMM: number; transform: Mat } {
   const maxOutputEdge = 4800;
   const maxOutputPixels = 16_000_000;
   const maxPixelsPerMM = 2;
@@ -799,7 +1002,11 @@ function warpToReference(
       cv.BORDER_CONSTANT,
       new cv.Scalar(255, 255, 255, 255)
     );
-    return { image, pixelsPerMM };
+    return {
+      image,
+      pixelsPerMM,
+      transform: translatedTransform.clone(),
+    };
   } catch (error) {
     image.delete();
     throw error;
@@ -815,37 +1022,37 @@ function warpToReference(
   }
 }
 
-function getSquareReferenceScale(
-  reference: ReferenceDetection
-): { scaleXMMPerPixel: number; scaleYMMPerPixel: number } {
-  const horizontalPixels = (
-    Math.hypot(
-      reference.corners[1].x - reference.corners[0].x,
-      reference.corners[1].y - reference.corners[0].y
-    ) +
-    Math.hypot(
-      reference.corners[2].x - reference.corners[3].x,
-      reference.corners[2].y - reference.corners[3].y
-    )
-  ) / 2;
-  const verticalPixels = (
-    Math.hypot(
-      reference.corners[2].x - reference.corners[1].x,
-      reference.corners[2].y - reference.corners[1].y
-    ) +
-    Math.hypot(
-      reference.corners[3].x - reference.corners[0].x,
-      reference.corners[3].y - reference.corners[0].y
-    )
-  ) / 2;
-  if (!(horizontalPixels > 10) || !(verticalPixels > 10)) {
-    throw new Error('The detected square reference is too small to calibrate the image.');
+function drawReferenceOutline(
+  cv: CV,
+  image: Mat,
+  corners: Point[],
+  transform: Mat
+): void {
+  const sourcePoints = cv.matFromArray(
+    4,
+    1,
+    cv.CV_32FC2,
+    corners.flatMap((point) => [point.x, point.y])
+  );
+  const projectedPoints = new cv.Mat();
+  let outline: Mat | null = null;
+  const contours = new cv.MatVector();
+  try {
+    cv.perspectiveTransform(sourcePoints, projectedPoints, transform);
+    outline = cv.matFromArray(
+      4,
+      1,
+      cv.CV_32SC2,
+      Array.from(projectedPoints.data32F, Math.round)
+    );
+    contours.push_back(outline);
+    cv.drawContours(image, contours, 0, new cv.Scalar(255, 0, 0, 255), 3);
+  } finally {
+    sourcePoints.delete();
+    projectedPoints.delete();
+    outline?.delete();
+    contours.delete();
   }
-
-  return {
-    scaleXMMPerPixel: reference.widthMM / horizontalPixels,
-    scaleYMMPerPixel: reference.heightMM / verticalPixels,
-  };
 }
 
 export function processLeatherImage(
@@ -866,6 +1073,7 @@ export function processLeatherImage(
   source.data.set(rgbaPixels);
   const gray = new cv.Mat();
   let processingImage: Mat | null = null;
+  let perspectiveTransform: Mat | null = null;
   let pixelsPerMM: number | undefined;
   let scaleXMMPerPixel = 0;
   let scaleYMMPerPixel = 0;
@@ -885,22 +1093,21 @@ export function processLeatherImage(
             : 'Could not detect the selected 15 × 15 cm color reference. Select a point inside its solid-colored area and keep the whole square visible.');
     }
 
-    if (reference.mode === 'square-reference') {
-      processingImage = source.clone();
-      const scales = getSquareReferenceScale(reference);
-      scaleXMMPerPixel = scales.scaleXMMPerPixel;
-      scaleYMMPerPixel = scales.scaleYMMPerPixel;
-    } else {
-      const warped = warpToReference(cv, source, reference);
-      processingImage = warped.image;
-      pixelsPerMM = warped.pixelsPerMM;
-      scaleXMMPerPixel = 1 / pixelsPerMM;
-      scaleYMMPerPixel = 1 / pixelsPerMM;
-    }
+    const warped = warpToReference(cv, source, reference);
+    processingImage = warped.image;
+    perspectiveTransform = warped.transform;
+    pixelsPerMM = warped.pixelsPerMM;
+    scaleXMMPerPixel = 1 / pixelsPerMM;
+    scaleYMMPerPixel = 1 / pixelsPerMM;
 
+    const hasSquareCalibration = reference.mode === 'square-reference' ||
+      reference.mode === 'color-swatch';
+    const segmentationImage = hasSquareCalibration
+      ? source
+      : processingImage;
     const processedGray = new cv.Mat();
     ownedMats.push(processedGray);
-    cv.cvtColor(processingImage, processedGray, cv.COLOR_RGBA2GRAY);
+    cv.cvtColor(segmentationImage, processedGray, cv.COLOR_RGBA2GRAY);
 
     const enhanced = new cv.Mat();
     ownedMats.push(enhanced);
@@ -948,8 +1155,9 @@ export function processLeatherImage(
     );
 
     let selectedIndex = -1;
+    let selectedContours = contours;
     let largestArea = 0;
-    const imageArea = processingImage.cols * processingImage.rows;
+    const imageArea = segmentationImage.cols * segmentationImage.rows;
     const edgeMargin = 2;
     for (let index = 0; index < contours.size(); index += 1) {
       const contour = contours.get(index);
@@ -959,11 +1167,10 @@ export function processLeatherImage(
         const touchesFrameEdge =
           bounds.x <= edgeMargin ||
           bounds.y <= edgeMargin ||
-          bounds.x + bounds.width >= processingImage.cols - edgeMargin ||
-          bounds.y + bounds.height >= processingImage.rows - edgeMargin;
+          bounds.x + bounds.width >= segmentationImage.cols - edgeMargin ||
+          bounds.y + bounds.height >= segmentationImage.rows - edgeMargin;
         if (touchesFrameEdge) continue;
-        if (area > imageArea * 0.002 && area < imageArea * 0.95 &&
-            area > largestArea) {
+        if (area > imageArea * 0.002 && area > largestArea) {
           largestArea = area;
           selectedIndex = index;
         }
@@ -971,44 +1178,183 @@ export function processLeatherImage(
         contour.delete();
       }
     }
+    if (selectedIndex < 0 && hasSquareCalibration) {
+      const fallbackThreshold = new cv.Mat();
+      ownedMats.push(fallbackThreshold);
+      const frameMedian = getFrameMedian(gray);
+      const backgroundOffset = options.foregroundPolarity === 'dark' ? -20 : 20;
+      const fallbackThresholdValue = Math.max(
+        0,
+        Math.min(255, frameMedian + backgroundOffset)
+      );
+      cv.threshold(
+        blurred,
+        fallbackThreshold,
+        fallbackThresholdValue,
+        255,
+        thresholdMode
+      );
+      cv.morphologyEx(fallbackThreshold, closed, cv.MORPH_CLOSE, kernel);
+
+      const fallbackContours = new cv.MatVector();
+      ownedMats.push(fallbackContours);
+      const fallbackHierarchy = new cv.Mat();
+      ownedMats.push(fallbackHierarchy);
+      cv.findContours(
+        closed,
+        fallbackContours,
+        fallbackHierarchy,
+        cv.RETR_EXTERNAL,
+        cv.CHAIN_APPROX_SIMPLE
+      );
+
+      for (let index = 0; index < fallbackContours.size(); index += 1) {
+        const contour = fallbackContours.get(index);
+        try {
+          const area = cv.contourArea(contour);
+          const bounds = getRectangle(cv, contour);
+          const touchesFrameEdge =
+            bounds.x <= edgeMargin ||
+            bounds.y <= edgeMargin ||
+            bounds.x + bounds.width >= segmentationImage.cols - edgeMargin ||
+            bounds.y + bounds.height >= segmentationImage.rows - edgeMargin;
+          if (!touchesFrameEdge && area > imageArea * 0.002 &&
+              area > largestArea) {
+            largestArea = area;
+            selectedIndex = index;
+            selectedContours = fallbackContours;
+          }
+        } finally {
+          contour.delete();
+        }
+      }
+    }
     if (selectedIndex < 0) {
       throw new Error('No leather outline was found. Check the image contrast and foreground polarity.');
     }
 
-    const selectedContour = contours.get(selectedIndex);
-    ownedMats.push(selectedContour);
-    const bounds = getRectangle(cv, selectedContour);
-    const measurementPoints = reference.mode === 'square-reference'
-      ? getContourPoints(cv, selectedContour, 0.005)
-      : [];
-    const measurementWidth = measurementPoints.length >= 3
-      ? Math.max(...measurementPoints.map(({ x }) => x)) -
-        Math.min(...measurementPoints.map(({ x }) => x))
-      : bounds.width;
-    const measurementHeight = measurementPoints.length >= 3
-      ? Math.max(...measurementPoints.map(({ y }) => y)) -
-        Math.min(...measurementPoints.map(({ y }) => y))
-      : bounds.height;
-    const binaryMask = new cv.Mat(
-      processingImage.rows,
-      processingImage.cols,
+    let binaryMask = new cv.Mat(
+      segmentationImage.rows,
+      segmentationImage.cols,
       cv.CV_8UC1,
       new cv.Scalar(0)
     );
     ownedMats.push(binaryMask);
     cv.drawContours(
       binaryMask,
-      contours,
+      selectedContours,
       selectedIndex,
       new cv.Scalar(255),
       cv.FILLED
     );
 
-    const croppedMask = binaryMask.roi(new cv.Rect(
-      bounds.x,
-      bounds.y,
-      bounds.width,
-      bounds.height
+    if (hasSquareCalibration) {
+      if (!perspectiveTransform) {
+        throw new Error('The square reference could not be rectified.');
+      }
+      const rectifiedMask = new cv.Mat();
+      ownedMats.push(rectifiedMask);
+      cv.warpPerspective(
+        binaryMask,
+        rectifiedMask,
+        perspectiveTransform,
+        new cv.Size(processingImage.cols, processingImage.rows),
+        cv.INTER_NEAREST,
+        cv.BORDER_CONSTANT,
+        new cv.Scalar(0)
+      );
+
+      const contourInput = rectifiedMask.clone();
+      ownedMats.push(contourInput);
+      const rectifiedContours = new cv.MatVector();
+      ownedMats.push(rectifiedContours);
+      const rectifiedHierarchy = new cv.Mat();
+      ownedMats.push(rectifiedHierarchy);
+      cv.findContours(
+        contourInput,
+        rectifiedContours,
+        rectifiedHierarchy,
+        cv.RETR_EXTERNAL,
+        cv.CHAIN_APPROX_SIMPLE
+      );
+
+      selectedIndex = -1;
+      largestArea = 0;
+      const rectifiedImageArea = processingImage.cols * processingImage.rows;
+      for (let index = 0; index < rectifiedContours.size(); index += 1) {
+        const contour = rectifiedContours.get(index);
+        try {
+          const area = cv.contourArea(contour);
+          const bounds = getRectangle(cv, contour);
+          const touchesFrameEdge =
+            bounds.x <= edgeMargin ||
+            bounds.y <= edgeMargin ||
+            bounds.x + bounds.width >= processingImage.cols - edgeMargin ||
+            bounds.y + bounds.height >= processingImage.rows - edgeMargin;
+          if (!touchesFrameEdge && area > rectifiedImageArea * 0.002 &&
+              area > largestArea) {
+            largestArea = area;
+            selectedIndex = index;
+            selectedContours = rectifiedContours;
+          }
+        } finally {
+          contour.delete();
+        }
+      }
+      if (selectedIndex < 0) {
+        throw new Error('The detected leather outline was lost during perspective correction.');
+      }
+      binaryMask = rectifiedMask;
+    }
+
+    const selectedContour = selectedContours.get(selectedIndex);
+    ownedMats.push(selectedContour);
+    const rotatedBounds = cv.minAreaRect(selectedContour);
+    const measuredWidth = Math.min(
+      rotatedBounds.size.width,
+      rotatedBounds.size.height
+    );
+    const measuredHeight = Math.max(
+      rotatedBounds.size.width,
+      rotatedBounds.size.height
+    );
+    const alignmentRotationDegrees = getLongAxisAlignmentRotation(
+      cv,
+      selectedContour
+    );
+
+    const previewImage = processingImage.clone();
+    ownedMats.push(previewImage);
+    cv.drawContours(
+      previewImage,
+      selectedContours,
+      selectedIndex,
+      new cv.Scalar(0, 255, 0, 255),
+      3
+    );
+    if (perspectiveTransform) {
+      drawReferenceOutline(
+        cv,
+        previewImage,
+        reference.corners,
+        perspectiveTransform
+      );
+    }
+    const aligned = rotateMaskAndPreview(
+      cv,
+      binaryMask,
+      previewImage,
+      selectedContour,
+      alignmentRotationDegrees
+    );
+    if (aligned.mask !== binaryMask) ownedMats.push(aligned.mask);
+    if (aligned.preview !== previewImage) ownedMats.push(aligned.preview);
+
+    const croppedMask = aligned.mask.roi(new cv.Rect(
+      aligned.bounds.x,
+      aligned.bounds.y,
+      aligned.bounds.width,
+      aligned.bounds.height
     ));
     ownedMats.push(croppedMask);
     const contiguousMask = croppedMask.clone();
@@ -1017,36 +1363,27 @@ export function processLeatherImage(
       contiguousMask.data,
       (pixel) => pixel > 0 ? 1 : 0
     );
-
-    const previewImage = processingImage.clone();
-    ownedMats.push(previewImage);
-    cv.drawContours(
-      previewImage,
-      contours,
-      selectedIndex,
-      new cv.Scalar(0, 255, 0, 255),
-      3
-    );
-    const previewPixels = new Uint8ClampedArray(previewImage.data);
+    const previewPixels = new Uint8ClampedArray(aligned.preview.data);
 
     return {
       mask,
-      maskWidth: bounds.width,
-      maskHeight: bounds.height,
-      maskOffsetX: bounds.x,
-      maskOffsetY: bounds.y,
-      widthMM: measurementWidth * scaleXMMPerPixel,
-      heightMM: measurementHeight * scaleYMMPerPixel,
+      maskWidth: aligned.bounds.width,
+      maskHeight: aligned.bounds.height,
+      maskOffsetX: aligned.bounds.x,
+      maskOffsetY: aligned.bounds.y,
+      widthMM: measuredWidth * scaleXMMPerPixel,
+      heightMM: measuredHeight * scaleYMMPerPixel,
       pixelsPerMM,
       areaMM2: largestArea * scaleXMMPerPixel * scaleYMMPerPixel,
       previewPixels,
-      previewWidth: previewImage.cols,
-      previewHeight: previewImage.rows,
+      previewWidth: aligned.preview.cols,
+      previewHeight: aligned.preview.rows,
       referenceMode: reference.mode,
     };
   } finally {
     clahe?.delete();
     ownedMats.reverse().forEach((mat) => mat.delete());
+    perspectiveTransform?.delete();
     processingImage?.delete();
     gray.delete();
     source.delete();

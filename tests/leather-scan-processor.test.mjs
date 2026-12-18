@@ -161,6 +161,105 @@ function createSyntheticColorReferenceImage(swatchColor = [20, 190, 55]) {
   return { pixels, width, height };
 }
 
+function createSyntheticNearFrameHideImage() {
+  const width = 500;
+  const height = 700;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    pixels[offset] = 220;
+    pixels[offset + 1] = 220;
+    pixels[offset + 2] = 220;
+    pixels[offset + 3] = 255;
+  }
+  const fillRect = (left, top, rectWidth, rectHeight, value) => {
+    for (let y = top; y < top + rectHeight; y += 1) {
+      for (let x = left; x < left + rectWidth; x += 1) {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = value;
+        pixels[offset + 1] = value;
+        pixels[offset + 2] = value;
+      }
+    }
+  };
+  fillRect(5, 5, width - 10, height - 10, 25);
+  fillRect(175, 275, 150, 150, 245);
+  return { pixels, width, height };
+}
+
+function addPerspective(image) {
+  const source = new cv.Mat(image.height, image.width, cv.CV_8UC4);
+  source.data.set(image.pixels);
+  const sourceCorners = cv.matFromArray(4, 1, cv.CV_32FC2, [
+    0, 0,
+    image.width - 1, 0,
+    image.width - 1, image.height - 1,
+    0, image.height - 1,
+  ]);
+  const destinationCorners = cv.matFromArray(4, 1, cv.CV_32FC2, [
+    80, 10,
+    430, 150,
+    490, 650,
+    10, 550,
+  ]);
+  const transform = cv.getPerspectiveTransform(sourceCorners, destinationCorners);
+  const warped = new cv.Mat();
+  try {
+    cv.warpPerspective(
+      source,
+      warped,
+      transform,
+      new cv.Size(image.width, image.height),
+      cv.INTER_LINEAR,
+      cv.BORDER_CONSTANT,
+      new cv.Scalar(245, 245, 245, 255)
+    );
+    return {
+      pixels: new Uint8ClampedArray(warped.data),
+      width: warped.cols,
+      height: warped.rows,
+    };
+  } finally {
+    source.delete();
+    sourceCorners.delete();
+    destinationCorners.delete();
+    transform.delete();
+    warped.delete();
+  }
+}
+
+function rotateImage(image, angleDegrees) {
+  const source = new cv.Mat(image.height, image.width, cv.CV_8UC4);
+  source.data.set(image.pixels);
+  const outputWidth = 900;
+  const outputHeight = 900;
+  const center = new cv.Point(image.width / 2, image.height / 2);
+  const transform = cv.getRotationMatrix2D(center, angleDegrees, 1);
+  const matrix = transform.data64F;
+  matrix[2] += outputWidth / 2 - center.x;
+  matrix[5] += outputHeight / 2 - center.y;
+  const rotated = new cv.Mat();
+  try {
+    cv.warpAffine(
+      source,
+      rotated,
+      transform,
+      new cv.Size(outputWidth, outputHeight),
+      cv.INTER_LINEAR,
+      cv.BORDER_CONSTANT,
+      new cv.Scalar(182, 170, 158, 255)
+    );
+    return {
+      pixels: new Uint8ClampedArray(rotated.data),
+      width: rotated.cols,
+      height: rotated.rows,
+    };
+  } finally {
+    source.delete();
+    transform.delete();
+    rotated.delete();
+  }
+}
+
 function createSyntheticNeutralReferenceImage() {
   const width = 500;
   const height = 700;
@@ -267,11 +366,101 @@ test('OpenCV detects a 15 cm square reference geometrically without a color samp
   );
 
   assert.equal(result.referenceMode, 'square-reference');
-  assert.equal(result.pixelsPerMM, undefined);
+  assert.equal(result.pixelsPerMM, 2);
   assert.ok(result.widthMM > 150 && result.widthMM < 450);
   assert.ok(result.heightMM > 150 && result.heightMM < 500);
   assert.ok(result.areaMM2 > 0);
   assert.equal(result.mask.length, result.maskWidth * result.maskHeight);
+});
+
+test('square-reference calibration corrects perspective across the leather outline', () => {
+  const image = createSyntheticColorReferenceImage();
+  const options = {
+    referenceMode: 'square-reference',
+    foregroundPolarity: 'dark',
+  };
+  const flatResult = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    options
+  );
+  const perspectiveImage = addPerspective(image);
+  const perspectiveResult = processLeatherImage(
+    cv,
+    perspectiveImage.pixels,
+    perspectiveImage.width,
+    perspectiveImage.height,
+    options
+  );
+
+  assert.ok(Math.abs(perspectiveResult.widthMM - flatResult.widthMM) < 6);
+  assert.ok(Math.abs(perspectiveResult.heightMM - flatResult.heightMM) < 6);
+});
+
+test('square reference inside a hide preserves the complete hide outline when warped', () => {
+  const image = createSyntheticNeutralReferenceImage();
+  const result = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    {
+      referenceMode: 'square-reference',
+      foregroundPolarity: 'dark',
+    }
+  );
+
+  assert.ok(result.widthMM > 600 && result.widthMM < 750);
+  assert.ok(result.heightMM > 900 && result.heightMM < 1100);
+  assert.ok(result.maskWidth > 1000);
+  assert.ok(result.maskHeight > 1500);
+  let redOutlinePixels = 0;
+  for (let index = 0; index < result.previewPixels.length; index += 4) {
+    if (result.previewPixels[index] > 200 &&
+        result.previewPixels[index + 1] < 80 &&
+        result.previewPixels[index + 2] < 80) {
+      redOutlinePixels += 1;
+    }
+  }
+  assert.ok(redOutlinePixels > 0);
+});
+
+test('square-reference aligns a rotated hide with the vertical grid axis', () => {
+  const image = rotateImage(createSyntheticNeutralReferenceImage(), 70);
+  const result = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    {
+      referenceMode: 'square-reference',
+      foregroundPolarity: 'dark',
+    }
+  );
+
+  assert.ok(result.maskWidth < result.maskHeight);
+  assert.ok(result.widthMM < result.heightMM);
+  assert.ok(Math.abs(result.maskWidth - result.widthMM * result.pixelsPerMM) < 3);
+  assert.ok(Math.abs(result.maskHeight - result.heightMM * result.pixelsPerMM) < 3);
+});
+
+test('square-reference detects a hide that nearly fills the image frame', () => {
+  const image = createSyntheticNearFrameHideImage();
+  const result = processLeatherImage(
+    cv,
+    image.pixels,
+    image.width,
+    image.height,
+    {
+      referenceMode: 'square-reference',
+      foregroundPolarity: 'dark',
+    }
+  );
+
+  assert.ok(result.widthMM > 450);
+  assert.ok(result.heightMM > 650);
 });
 
 test('OpenCV color threshold handles a reference whose hue wraps around zero', () => {

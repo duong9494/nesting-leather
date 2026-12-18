@@ -113,7 +113,7 @@
         </p>
       </div>
       <button class="leather-action-button" type="button"
-        [disabled]="!configFormService.ready() || defectEditorOpen"
+        [disabled]="defectEditorOpen"
         (click)="applyDetectedBoundary()">
         Apply scanned boundary
       </button>

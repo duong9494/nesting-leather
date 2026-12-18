@@ -14,49 +14,22 @@ import type {
   DxfExportResult,
   DxfPlacedPart,
   DxfPoint,
+  DxfPreviewEntity,
   DxfSourcePart,
   NativeDxfExportEntity,
 } from './dxf-export-types';
 
-function appendText(
-    lines: string[],
-    text: string,
-    x: number,
-    y: number,
-    height: number,
-    handle: number,
-    rotation = 0,
-    alignment: 'left' | 'middle-center' = 'middle-center'
-): void {
-    const value = String(text || '').replace(/\s+/g, ' ').trim();
-    if (value.length > 255) {
-        throw new RangeError('Cannot export DXF metadata: TEXT values must not exceed 255 characters.');
-    }
-    lines.push(
-        '  0\nTEXT\n',
-        `  5\n${handle.toString(16).toUpperCase()}\n`,
-        '100\nAcDbEntity\n  8\nINFO\n100\nAcDbText\n',
-        ` 10\n${x.toFixed(4)}\n`,
-        ` 20\n${y.toFixed(4)}\n`,
-        ' 30\n0.0\n',
-        ` 40\n${height.toFixed(4)}\n`,
-        ` 50\n${rotation.toFixed(4)}\n`,
-        `  1\n${value}\n`
-    );
-    if (alignment === 'left') {
-        lines.push(' 72\n0\n 73\n0\n');
-        return;
-    }
-    lines.push(
-        ' 72\n4\n',
-        ` 11\n${x.toFixed(4)}\n`,
-        ` 21\n${y.toFixed(4)}\n`,
-        ' 31\n0.0\n'
-    );
-}
+const NON_CUTTING_ENTITY_TYPES = new Set([
+    'TEXT',
+    'MTEXT',
+    'ATTDEF',
+    'ATTRIB',
+    'POINT',
+]);
 
-function isPartIdentifier(text: string): boolean {
-    return /^#\s*\d+$/.test(String(text || '').replace(/\s+/g, ' ').trim());
+function isNonCuttingEntity(entity: DxfPreviewEntity): boolean {
+    return NON_CUTTING_ENTITY_TYPES.has(entity.type.toUpperCase()) ||
+        NON_CUTTING_ENTITY_TYPES.has(entity.nativeEntity?.type.toUpperCase() || '');
 }
 
 function appendPolyline(lines: string[], points: DxfPoint[], closed: boolean, handle: number): void {
@@ -96,11 +69,6 @@ function appendNativeEntity(
         header('AcDbLine');
         appendPoint(10, entity.vertices[0]);
         appendPoint(11, entity.vertices[1]);
-        return true;
-    }
-    if (type === 'POINT' && entity.position) {
-        header('AcDbPoint');
-        appendPoint(10, entity.position);
         return true;
     }
     if (
@@ -165,47 +133,6 @@ function appendNativeEntity(
         for (const point of fitPoints) appendPoint(11, point);
         return true;
     }
-    if (type === 'TEXT' && entity.position && entity.text) {
-        const position = toDxfPoint(entity.position);
-        lines.push(
-            `  0\nTEXT\n`,
-            `  5\n${handle.toString(16).toUpperCase()}\n`,
-            `100\nAcDbEntity\n  8\nNested_Layer\n100\nAcDbText\n`,
-            ` 10\n${position.x.toFixed(4)}\n`, // Điểm chèn gốc X
-            ` 20\n${position.y.toFixed(4)}\n`, // Điểm chèn gốc Y
-            ` 30\n0.0\n`,
-            ` 40\n${(Number(entity.height) || 2.5).toFixed(4)}\n`,
-            ` 50\n0.0\n`, // Khóa góc xoay bằng 0.0 cố định nằm ngang
-            `  1\n${String(entity.text).replace(/\r?\n/g, ' ')}\n`,
-            `100\nAcDbText\n`, // THÊM KHÔI PHỤC: Khai báo nhãn subclass cho căn lề dữ liệu
-            ` 72\n4\n`,        // Số 4 ứng với căn lề Middle (Giữa tâm chữ)
-            ` 11\n${position.x.toFixed(4)}\n`, // Tọa độ đích điểm căn chỉnh X phải trùng điểm gốc
-            ` 21\n${position.y.toFixed(4)}\n`, // Tọa độ đích điểm căn chỉnh Y phải trùng điểm gốc
-            ` 31\n0.0\n`
-        );
-        return true;
-    }
-
-    if (type === 'MTEXT' && entity.position && entity.text) {
-        const position = toDxfPoint(entity.position);
-        const text = String(entity.text);
-        const chunks = text.match(/[\s\S]{1,250}/g) || [''];
-        lines.push(
-            '  0\nMTEXT\n',
-            `  5\n${handle.toString(16).toUpperCase()}\n`,
-            '100\nAcDbEntity\n  8\nNested_Layer\n100\nAcDbMText\n',
-            ` 10\n${position.x.toFixed(4)}\n`,
-            ` 20\n${position.y.toFixed(4)}\n`,
-            ' 30\n0.0\n',
-            ` 40\n${(Number(entity.height) || 2.5).toFixed(4)}\n`,
-            ` 41\n${(Number(entity.width) || 0).toFixed(4)}\n`,
-            ` 71\n5\n`, // CHỈNH SỬA: Ép cứng attachmentPoint = 5 (Middle Center)
-            ` 50\n0.0\n`
-        );
-        chunks.slice(0, -1).forEach((chunk) => lines.push(`  3\n${chunk}\n`));
-        lines.push(`  1\n${chunks[chunks.length - 1]}\n`);
-        return true;
-    }
     return false;
 }
 
@@ -237,10 +164,9 @@ export function createDxfBlob(
     const dxfLines = [
         '  0\nSECTION\n  2\nHEADER\n  0\nENDSEC\n',
         '  0\nSECTION\n  2\nTABLES\n',
-        '  0\nTABLE\n  2\nLAYER\n 70\n3\n',
+        '  0\nTABLE\n  2\nLAYER\n 70\n2\n',
         '  0\nLAYER\n  2\nSheet_Edge_Layer\n 70\n0\n 62\n8\n  6\nCONTINUOUS\n',
         '  0\nLAYER\n  2\nNested_Layer\n 70\n0\n 62\n7\n  6\nCONTINUOUS\n',
-        '  0\nLAYER\n  2\nINFO\n 70\n0\n 62\n7\n  6\nCONTINUOUS\n',
         '  0\nENDTAB\n  0\nENDSEC\n',
         '  0\nSECTION\n  2\nENTITIES\n',
     ];
@@ -328,96 +254,22 @@ export function createDxfBlob(
         }
 
         for (const entity of sourceEntities) {
+            if (isNonCuttingEntity(entity)) continue;
             if (entity === nativeOutline || isContourEntity(entity, rotatedSourceVertices, contourTolerance)) {
                 continue;
             }
-            if (entity.nativeEntity && entity.type !== 'TEXT' && entity.type !== 'MTEXT') {
+            if (entity.nativeEntity) {
                 const nativeEntity = rotateNativeEntity(entity.nativeEntity, sourceCenter, angle);
                 if (appendNativeEntity(dxfLines, nativeEntity, toDxfPoint, entityHandle)) {
                     entityHandle += 1;
                     continue;
                 }
             }
-            if (entity.text && entity.position) {
-                let finalDxfPoint = toDxfPoint(entity.position);
-
-                if (!isPartIdentifier(entity.text) && Array.isArray(rotatedVertices) && rotatedVertices.length >= 3) {
-                    let minPieceX = Infinity, minPieceY = Infinity;
-                    let maxPieceX = -Infinity, maxPieceY = -Infinity;
-
-                    // 1. Tính toán khung bao của chi tiết rập thực tế trên sơ đồ
-                    rotatedVertices.forEach(pt => {
-                        const dxfPt = toDxfPoint(pt);
-                        if (dxfPt.x < minPieceX) minPieceX = dxfPt.x;
-                        if (dxfPt.x > maxPieceX) maxPieceX = dxfPt.x;
-                        if (dxfPt.y < minPieceY) minPieceY = dxfPt.y;
-                        if (dxfPt.y > maxPieceY) maxPieceY = dxfPt.y;
-                    });
-
-                    const centerX = (minPieceX + maxPieceX) / 2;
-                    const centerY = (minPieceY + maxPieceY) / 2;
-
-                    // 2. Lọc toàn bộ chữ của phôi hiện tại để thực hiện giãn dòng
-                    const siblingTexts = sourceEntities.filter(
-                        (e) => e.text && e.position && !isPartIdentifier(e.text)
-                    );
-                    const textIndex = siblingTexts.indexOf(entity);
-                    const totalTexts = siblingTexts.length;
-
-                    const textHeight = Math.max(0.1, Number(entity.height) || 2.5);
-                    const lineSpacing = textHeight * 1.5; // Khoảng cách dòng cách nhau
-                    
-                    const totalHeight = (totalTexts - 1) * lineSpacing;
-                    const offsetY = (totalHeight / 2) - (textIndex * lineSpacing);
-
-                    finalDxfPoint = {
-                        x: centerX,
-                        y: centerY - offsetY // CHỈNH SỬA: Đổi thành dấu trừ (-) để chữ xếp lớp từ trên xuống dưới theo đúng hệ tọa độ CAD
-                    };
-                }
-
-                // 3. Gọi hàm xuất TEXT chuẩn đã bổ sung mã căn giữa Middle Center (mã 72 và điểm chèn 11,21)
-                appendText(
-                    dxfLines,
-                    entity.text,
-                    finalDxfPoint.x,
-                    finalDxfPoint.y,
-                    Math.max(0.1, Number(entity.height) || 2.5),
-                    entityHandle++,
-                    0 // Khóa góc xoay bằng 0.0 nằm ngang phẳng
-                );
-                continue;
-            }
-
             const points = (entity.points || []).map(toDxfPoint);
-            if (entity.type === 'POINT' && points.length === 1) {
-                dxfLines.push(
-                    '  0\nPOINT\n',
-                    `  5\n${(entityHandle++).toString(16).toUpperCase()}\n`,
-                    '100\nAcDbEntity\n  8\nNested_Layer\n100\nAcDbPoint\n',
-                    ` 10\n${points[0].x.toFixed(4)}\n`,
-                    ` 20\n${points[0].y.toFixed(4)}\n`,
-                    ' 30\n0.0\n'
-                );
-                continue;
-            }
             appendPolyline(dxfLines, points, Boolean(entity.closed), entityHandle++);
         }
     }
 
-    const formatDimension = (value: number): string => Number.isInteger(value)
-        ? String(value)
-        : String(Number(value.toFixed(2)));
-    appendText(
-        dxfLines,
-        `${formatDimension(sheetWidthMM)} x ${formatDimension(sheetHeightMM)} mm · ${sheetCount} sheet${sheetCount === 1 ? '' : 's'}`,
-        0,
-        -12,
-        8,
-        entityHandle++,
-        0,
-        'left'
-    );
     dxfLines.push('  0\nENDSEC\n  0\nEOF\n');
 
     return {

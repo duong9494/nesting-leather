@@ -82,8 +82,53 @@ test('exports placed geometry and sheet outlines as a DXF blob', async () => {
   assert.match(dxf, /LWPOLYLINE/);
   assert.match(dxf, /Sheet_Edge_Layer/);
   assert.match(dxf, /Nested_Layer/);
-  assert.match(dxf, /100 x 200 mm · 1 sheet/);
+  assert.doesNotMatch(dxf, /100 x 200 mm · 1 sheet/);
+  assert.doesNotMatch(dxf, /\n\s*0\nTEXT\n/);
   assert.match(dxf, /EOF/);
+});
+
+test('omits text and point entities while retaining cuttable line geometry', async () => {
+  const vertices = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 5 },
+    { x: 0, y: 5 },
+  ];
+  const result = moduleExports.createDxfBlob(
+    [{
+      handle: 'PART_A',
+      sheetIndex: 0,
+      x: 0,
+      y: 0,
+      h: 5,
+      rotation: 0,
+      rawVertices: vertices,
+    }],
+    [{
+      code: 'PART_A',
+      rawVertices: vertices,
+      previewEntities: [
+        { type: 'TEXT', text: 'PART LABEL', position: { x: 5, y: 2 } },
+        { type: 'MTEXT', text: 'NOTES', position: { x: 5, y: 3 } },
+        { type: 'ATTDEF', text: 'ATTRIBUTE', position: { x: 5, y: 4 } },
+        { type: 'ATTRIB', text: 'VALUE', position: { x: 5, y: 1 } },
+        { type: 'POINT', points: [{ x: 5, y: 2 }] },
+        {
+          type: 'LINE',
+          nativeEntity: {
+            type: 'LINE',
+            vertices: [{ x: 2, y: 2 }, { x: 8, y: 2 }],
+          },
+        },
+      ],
+    }],
+    config
+  );
+  const dxf = await result.blob.text();
+
+  assert.doesNotMatch(dxf, /\n\s*0\n(?:TEXT|MTEXT|ATTDEF|ATTRIB|POINT)\n/);
+  assert.doesNotMatch(dxf, /PART LABEL|NOTES|ATTRIBUTE|VALUE|INFO/);
+  assert.match(dxf, /AcDbLine/);
 });
 
 test('preserves native DXF detail entities when exporting a placed part', async () => {
